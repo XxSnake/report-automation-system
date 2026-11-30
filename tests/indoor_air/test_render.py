@@ -38,9 +38,9 @@ def wb_11(project_11):
 
 
 def _project_17():
-    """在样例后加一个 1500㎡ 的房间（6 点），共 17 点。"""
+    """在样例后加一个 1500㎡ 的房间（手动设置 6 点），共 17 点。"""
     project = make_project()
-    room = Room("房间D", D("1500"))
+    room = Room("房间D", D("1500"), points_override=6)
     room.readings = {k: (v * 2)[:6] for k, v in project.rooms[0].readings.items()}
     project.rooms.append(room)
     return project
@@ -113,9 +113,9 @@ def test_fits_one_page_when_points_are_few(wb_11):
 
 def test_many_points_span_pages_with_repeated_header():
     project = make_project()
-    room = Room("大厅", D("9500"))  # 5 + 9 = 14 点
+    room = Room("大厅", D("9500"), points_override=14)  # ≥1000㎡ 手动设置点数
     room.readings = {k: (v * 3)[:14] for k, v in project.rooms[0].readings.items()}
-    project.rooms += [room, Room("大厅2", D("9500"), readings={k: list(v) for k, v in room.readings.items()})]
+    project.rooms += [room, Room("大厅2", D("9500"), points_override=14, readings={k: list(v) for k, v in room.readings.items()})]
     wb = _build(project)  # 共 39 点
     formaldehyde = wb.worksheets[1]
     assert (formaldehyde.page_setup.fitToWidth, formaldehyde.page_setup.fitToHeight) == (1, 0)

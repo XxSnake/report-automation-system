@@ -288,3 +288,27 @@ def test_new_project_is_saveable_while_incomplete(tmp_path):
 def test_point_readings_in_point_order():
     project = make_project()
     assert project.point_readings("ammonia") == point_readings()["ammonia"]
+
+
+def test_large_room_needs_manual_points():
+    from reportgen.report_types.indoor_air.sampling import Room
+
+    project = make_project()
+    project.rooms.append(Room("大厅", D("1500"), readings={k: v[:6] for k, v in project.rooms[0].readings.items()}))
+    errors = validate(project)
+    assert "大厅：使用面积≥1000㎡，请手动设置点数（按 GB 50325-2020 计算为 6 点，供参考）" in errors
+    project.rooms[-1].points_override = 5
+    assert all("大厅" not in e for e in validate(project))
+
+
+def test_sampling_bands_default_and_validation():
+    from reportgen.report_types.indoor_air.models import IndoorAirProject
+
+    assert IndoorAirProject().sampling_bands == ["lt50", "50-100", "100-500"]
+    project = make_project()
+    project.sampling_bands = ["lt50", "bad"]
+    assert "抽样数量表勾选了未知的面积档：bad" in validate(project)
+    doc = to_dict(make_project())
+    assert doc["sampling_bands"] == ["lt50", "50-100", "500-1000"]
+    del doc["sampling_bands"]  # 旧文件没有这一项时用默认值
+    assert from_dict(doc).sampling_bands == ["lt50", "50-100", "100-500"]

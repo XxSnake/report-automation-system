@@ -9,11 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-from reportgen.common.rounding import to_decimal
+from reportgen.common.rounding import round_to, to_decimal
 
 from .models import IndoorAirProject, check
 from .sampling import SamplePoint
-from .standards import POLLUTANTS, Method, Pollutant
+from .standards import POLLUTANTS, Method, Pollutant, is_compliant
 
 T0 = Decimal(273)  # 标准状态温度，K
 P0 = Decimal("101.3")  # 标准状态大气压，kPa
@@ -215,3 +215,30 @@ def calculate(project: IndoorAirProject) -> ProjectResult:
         rooms = room_values(values, room_of_point, len(project.rooms))
         results[pollutant.key] = PollutantResult(pollutant, detail, values, rooms, outdoor)
     return ProjectResult(points, results)
+
+
+# ---------------------------------------------------------------- 限值核对
+
+
+def exceedances(project: IndoorAirProject, result: ProjectResult) -> list[str]:
+    """按工程类别的限值逐项核对各房间取值，返回超标提示（中文，为空表示全部符合）。
+
+    结论固定为"符合"（indoor-air.md §4），这里的提示只用于提醒检测人员核查，不改写结论。
+    比较用全精度值：GB/T 8170-2008 第 4.1 条，标准对极限数值无特殊规定时用全数值比较法。
+    修约后的值恰好等于限值但全精度值超过时，提示中同时给出未修约值。
+    """
+    building_class = project.info.building_class
+    warnings: list[str] = []
+    for pr in result.pollutants.values():
+        p = pr.pollutant
+        limit = p.limits[building_class]
+        for room, value in zip(project.rooms, pr.room_values):
+            if is_compliant(p, building_class, value):
+                continue
+            shown = round_to(value, p.decimals)
+            detail = f"（未修约值 {value:.{p.decimals + 3}f}）" if shown <= limit else ""
+            warnings.append(
+                f"{p.name}：房间“{room.name}”检测值 {shown}{detail} {p.unit}，"
+                f"超过{building_class.label}限值 ≤{limit} {p.unit}"
+            )
+    return warnings

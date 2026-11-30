@@ -21,7 +21,7 @@ from reportgen.common.rounding import to_decimal
 from reportgen.common.settings import Settings
 from reportgen.common.storage import DEFAULT_DATA_DIR, ProjectStore
 
-from .sampling import Room, SamplePoint, expand_points
+from .sampling import AREA_BAND_KEYS, DEFAULT_SAMPLING_BANDS, Room, SamplePoint, expand_points
 from .standards import POLLUTANTS, POLLUTANTS_BY_KEY, BuildingClass, Method, Pollutant
 
 REPORT_TYPE = "indoor_air"
@@ -213,6 +213,8 @@ class IndoorAirProject:
     blank_outdoor: dict[str, BlankOutdoor] = field(default_factory=dict)  # 键为检测项目 key；未录入的不出现
     # 谱图编号，键为 CHROMATOGRAM_NAMES 中的谱图（"btex" 苯系物、"tvoc"）
     chromatograms: dict[str, Chromatogram] = field(default_factory=_default_chromatograms)
+    # 报告抽样数量表勾选的面积档（sampling.AREA_BANDS 的键），默认＜50、50～100、100～500㎡
+    sampling_bands: list[str] = field(default_factory=lambda: list(DEFAULT_SAMPLING_BANDS))
 
     @property
     def output_report_no(self) -> str:
@@ -286,6 +288,11 @@ def validate(project: IndoorAirProject) -> list[str]:
         if n > 1:
             errors.append(f"房间名称重复：“{name}”出现了 {n} 次")
     point_counts = [_room_point_count(room, errors) for room in project.rooms]
+    if not project.sampling_bands:
+        errors.append("抽样数量表未勾选面积档")
+    unknown = [b for b in project.sampling_bands if b not in AREA_BAND_KEYS]
+    if unknown:
+        errors.append(f"抽样数量表勾选了未知的面积档：{'、'.join(unknown)}")
 
     for p in POLLUTANTS:
         params = project.params.get(p.key)
@@ -448,6 +455,7 @@ def to_dict(project: IndoorAirProject) -> dict:
         "params": {key: _params_to_dict(v) for key, v in project.params.items()},
         "blank_outdoor": {key: _blank_outdoor_to_dict(v) for key, v in project.blank_outdoor.items()},
         "chromatograms": {g: {"blank": c.blank, "outdoor": c.outdoor} for g, c in project.chromatograms.items()},
+        "sampling_bands": list(project.sampling_bands),
     }
 
 
@@ -478,6 +486,7 @@ def from_dict(d: dict) -> IndoorAirProject:
             key: _blank_outdoor_from_dict(_pollutant(key), v) for key, v in d.get("blank_outdoor", {}).items()
         },
         chromatograms=_chromatograms_from_dict(d.get("chromatograms", {})),
+        sampling_bands=list(d.get("sampling_bands", DEFAULT_SAMPLING_BANDS)),
     )
 
 
