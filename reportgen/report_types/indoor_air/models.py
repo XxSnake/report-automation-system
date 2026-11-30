@@ -1,7 +1,7 @@
 """室内空气检测的录入数据结构。
 
-只包含"人录入的东西"（design.md §7）：项目信息、房间、温度气压、各项目原始读数、
-仪器与分析参数。计算结果不保存，每次由 `calc.calculate` 从录入数据重新算出。
+只包含"人录入的东西"（design.md §7）：项目信息、房间（含各测点读数）、温度气压、
+空白与室外样品读数、仪器与分析参数。计算结果不保存，每次由 `calc.calculate` 从录入数据重新算出。
 
 数值一律为 Decimal；转成 JSON 时保存为字符串（如 "0.0200"），读回不丢精度、不丢末尾 0。
 日期保存为 ISO 格式字符串（YYYY-MM-DD）。
@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -17,10 +18,11 @@ from pathlib import Path
 from typing import Any
 
 from reportgen.common.rounding import to_decimal
+from reportgen.common.settings import Settings
 from reportgen.common.storage import DEFAULT_DATA_DIR, ProjectStore
 
 from .sampling import Room, SamplePoint, expand_points
-from .standards import POLLUTANTS, BuildingClass, Method, Pollutant
+from .standards import POLLUTANTS, POLLUTANTS_BY_KEY, BuildingClass, Method, Pollutant
 
 REPORT_TYPE = "indoor_air"
 SIMULATED_REPORT_PREFIX = "MN-"  # 模拟项目的报告编号前缀（design.md §8）
@@ -29,12 +31,27 @@ SIMULATED_REPORT_PREFIX = "MN-"  # 模拟项目的报告编号前缀（design.md
 # ---------------------------------------------------------------- 项目信息
 
 
-@dataclass
-class Participant:
-    """参建单位：如 角色="施工单位"，名称="××建设有限公司"。"""
+# 参建单位固定为 4 个角色，按此顺序在报告中列出（indoor-air.md §9，已确认）
+PARTICIPANT_ROLES: tuple[tuple[str, str], ...] = (
+    ("owner", "建设单位"),
+    ("designer", "设计单位"),
+    ("supervisor", "监理单位"),
+    ("contractor", "施工单位"),
+)
 
-    role: str = ""
-    name: str = ""
+
+@dataclass
+class Participants:
+    """参建单位名称。字段顺序即报告中的列出顺序。"""
+
+    owner: str = ""  # 建设单位
+    designer: str = ""  # 设计单位
+    supervisor: str = ""  # 监理单位
+    contractor: str = ""  # 施工单位
+
+    def items(self) -> list[tuple[str, str]]:
+        """[(角色, 名称), ...]，按 PARTICIPANT_ROLES 的顺序。"""
+        return [(role, getattr(self, attr)) for attr, role in PARTICIPANT_ROLES]
 
 
 @dataclass
@@ -43,12 +60,13 @@ class ProjectInfo:
     project_name: str = ""  # 工程名称
     project_address: str = ""  # 工程地址
     client: str = ""  # 委托单位
-    participants: list[Participant] = field(default_factory=list)  # 参建单位
+    participants: Participants = field(default_factory=Participants)  # 参建单位
     inspectors: list[str] = field(default_factory=list)  # 检测人员
     test_date: date | None = None  # 检测日期
     analysis_date: date | None = None  # 分析日期
     report_date: date | None = None  # 报告日期
-    building_class: BuildingClass = BuildingClass.CLASS_I  # 工程类别
+    # 工程类别：没有默认值，必须选择，否则校验不通过（防止忘选时悄悄按Ⅰ类出报告）
+    building_class: BuildingClass | None = None
 
 
 @dataclass
@@ -70,7 +88,7 @@ class Instrument:
 
 @dataclass
 class RadonParams:
-    instrument: Instrument = field(default_factory=Instrument)
+    instrument: Instrument = field(default_factory=Instrument)  # 测氡仪
 
 
 @dataclass
@@ -80,7 +98,7 @@ class SpectroParams:
     factor: Decimal  # 计算因子 B（μg/吸光度），随标准曲线变化
     volume_l: Decimal  # 采样体积 V
     curve_date: date | None = None  # 标准曲线日期
-    instrument: Instrument = field(default_factory=Instrument)
+    instrument: Instrument = field(default_factory=Instrument)  # 可见分光光度计
 
 
 @dataclass
@@ -91,18 +109,19 @@ class GCParams:
     # 色谱工作站计算"报告含量"所用的名义体积（含义待确认，见 indoor-air.md §9）
     nominal_volume_l: Decimal = Decimal(10)
     curve_date: date | None = None
-    instrument: Instrument = field(default_factory=Instrument)
+    instrument: Instrument = field(default_factory=Instrument)  # 气相色谱仪
+    desorber: Instrument = field(default_factory=Instrument)  # 全自动热解析仪
 
 
 Params = RadonParams | SpectroParams | GCParams
 
 
-def default_params() -> dict[str, Params]:
-    """新建项目时的参数默认值，每个项目可修改。
+# 代码中的默认值：计算因子 B、采样体积 V（L），取自示例原始记录（tests/indoor_air/sample_data.py）。
+# 采样体积：甲醛 20 L、氨 5 L（indoor-air.md §3.2）
+_SPECTRO_DEFAULTS = {"formaldehyde": ("2.75", "20"), "ammonia": ("12.01", "5")}
 
-    计算因子、采样体积取自示例原始记录（tests/indoor_air/sample_data.py）。
-    这些参数已确认长期固定（indoor-air.md §9），后续改为全局默认值统一维护。
-    """
+
+def _code_default_params() -> dict[str, Params]:
     params: dict[str, Params] = {}
     for p in POLLUTANTS:
         if p.method is Method.RADON:
@@ -115,44 +134,51 @@ def default_params() -> dict[str, Params]:
     return params
 
 
-# 计算因子 B、采样体积 V（L）。采样体积：甲醛 20 L、氨 5 L（indoor-air.md §3.2）
-_SPECTRO_DEFAULTS = {"formaldehyde": ("2.75", "20"), "ammonia": ("12.01", "5")}
+def default_params(settings: Settings | None = None) -> dict[str, Params]:
+    """新建项目时的参数：代码默认值 + 本机设置中的全局默认值（design.md §9）。
+
+    仪器与分析参数长期固定（indoor-air.md §9），由本机设置 data/settings.json 统一维护；
+    设置里只需写出要改的字段，其余沿用代码默认值。仪器型号与编号是公司信息，只能放在本机设置里。
+    每个项目创建后可单独修改，不影响全局默认值。
+    """
+    params = _code_default_params()
+    if settings is None:
+        return params
+    overrides = settings.report_types.get(REPORT_TYPE, {}).get("params", {})
+    for key, override in overrides.items():
+        pollutant = _pollutant(key)
+        params[key] = _params_from_dict(pollutant, _params_to_dict(params[key]) | override)
+    return params
 
 
-# ---------------------------------------------------------------- 原始读数
+def set_default_params(settings: Settings, params: dict[str, Params]) -> None:
+    """把参数保存为全局默认值（之后用 `save_settings` 写入文件）。已有项目不受影响。"""
+    settings.section(REPORT_TYPE)["params"] = {key: _params_to_dict(v) for key, v in params.items()}
+
+
+# ---------------------------------------------------------------- 空白、室外样品读数
+# 各测点读数保存在房间里（Room.readings），这里只有每个检测项目各一个的空白、室外样品读数。氡没有。
 
 
 @dataclass
-class RadonReadings:
-    values: list[Decimal] = field(default_factory=list)  # 各测点实测浓度，Bq/m³
+class SpectroBlankOutdoor:
+    """甲醛、氨：空白、室外样品吸光度。"""
 
-
-@dataclass
-class SpectroReadings:
     blank_abs: Decimal  # 空白吸光度 Ak
     outdoor_abs: Decimal  # 室外吸光度 Aw
-    sample_abs: list[Decimal] = field(default_factory=list)  # 各测点吸光度 A
 
 
 @dataclass
-class GCReadings:
-    """色谱工作站"报告含量"（mg/m³）；TVOC 录入工作站给出的总量。"""
+class GCBlankOutdoor:
+    """苯系物、TVOC：空白、室外样品的色谱工作站"报告含量"（mg/m³）及谱图编号。"""
 
     blank: Decimal  # 空白
     outdoor: Decimal  # 室外
-    samples: list[Decimal] = field(default_factory=list)  # 各测点
+    blank_chromatogram: str = ""  # 空白样品谱图编号
+    outdoor_chromatogram: str = ""  # 室外样品谱图编号
 
 
-Readings = RadonReadings | SpectroReadings | GCReadings
-
-
-def point_values(readings: Readings) -> list[Decimal]:
-    """各测点的原始读数。"""
-    if isinstance(readings, RadonReadings):
-        return readings.values
-    if isinstance(readings, SpectroReadings):
-        return readings.sample_abs
-    return readings.samples
+BlankOutdoor = SpectroBlankOutdoor | GCBlankOutdoor
 
 
 # ---------------------------------------------------------------- 项目
@@ -164,9 +190,9 @@ class IndoorAirProject:
     info: ProjectInfo = field(default_factory=ProjectInfo)
     simulated: bool = False  # 含模拟数据：输出带水印、报告编号加 MN- 前缀（design.md §8）
     environment: Environment = field(default_factory=Environment)
-    rooms: list[Room] = field(default_factory=list)
+    rooms: list[Room] = field(default_factory=list)  # 各测点读数在 Room.readings 中
     params: dict[str, Params] = field(default_factory=default_params)  # 键为检测项目 key
-    readings: dict[str, Readings] = field(default_factory=dict)  # 未录入的项目不出现
+    blank_outdoor: dict[str, BlankOutdoor] = field(default_factory=dict)  # 键为检测项目 key；未录入的不出现
 
     @property
     def output_report_no(self) -> str:
@@ -177,6 +203,15 @@ class IndoorAirProject:
 
     def sample_points(self) -> list[SamplePoint]:
         return expand_points(self.rooms)
+
+    def point_readings(self, key: str) -> list[Decimal]:
+        """某检测项目全部测点的读数，按房间顺序、房间内测点顺序排列（与 sample_points 对应）。"""
+        return [v for room in self.rooms for v in room.readings.get(key, [])]
+
+
+def new_project(settings: Settings | None = None) -> IndoorAirProject:
+    """新建项目：参数套用全局默认值。"""
+    return IndoorAirProject(params=default_params(settings))
 
 
 # ---------------------------------------------------------------- 校验
@@ -190,9 +225,25 @@ class ValidationError(ValueError):
         self.errors = errors
 
 
+def _room_point_count(room: Room, errors: list[str]) -> int | None:
+    """房间布点数；面积未录入或不合理时记录错误并返回 None。"""
+    if room.area_m2 is None and room.points_override is None:
+        errors.append(f"房间“{room.name}”：未录入使用面积")
+        return None
+    try:
+        return room.point_count
+    except ValueError as e:
+        msg = str(e)  # Room 自身的提示已含房间名，面积规则的提示不含
+        errors.append(msg if msg.startswith(room.name) else f"房间“{room.name}”：{msg}")
+        return None
+
+
 def validate(project: IndoorAirProject) -> list[str]:
     """检查录入数据能否用于计算，返回中文错误提示列表（为空表示通过）。"""
     errors: list[str] = []
+
+    if project.info.building_class is None:
+        errors.append("未选择工程类别（Ⅰ类/Ⅱ类）")
 
     env = project.environment
     if env.temp_c is None:
@@ -202,24 +253,15 @@ def validate(project: IndoorAirProject) -> list[str]:
     elif env.pressure_kpa <= 0:
         errors.append(f"大气压必须大于 0，当前为 {env.pressure_kpa} kPa")
 
-    total_points: int | None = 0
     if not project.rooms:
         errors.append("未录入房间")
-        total_points = None
-    for room in project.rooms:
-        if room.area_m2 is None and room.points_override is None:
-            errors.append(f"房间“{room.name}”：未录入使用面积")
-            total_points = None
-            continue
-        try:
-            if total_points is not None:
-                total_points += room.point_count
-            else:
-                room.point_count  # 仍检查该房间本身的错误
-        except ValueError as e:
-            msg = str(e)  # Room 自身的提示已含房间名，面积规则的提示不含
-            errors.append(msg if msg.startswith(room.name) else f"房间“{room.name}”：{msg}")
-            total_points = None
+    for i, room in enumerate(project.rooms, start=1):
+        if not room.name.strip():
+            errors.append(f"第 {i} 个房间未填写名称")
+    for name, n in Counter(r.name for r in project.rooms if r.name.strip()).items():
+        if n > 1:
+            errors.append(f"房间名称重复：“{name}”出现了 {n} 次")
+    point_counts = [_room_point_count(room, errors) for room in project.rooms]
 
     for p in POLLUTANTS:
         params = project.params.get(p.key)
@@ -228,14 +270,20 @@ def validate(project: IndoorAirProject) -> list[str]:
         elif isinstance(params, (SpectroParams, GCParams)) and params.volume_l <= 0:
             errors.append(f"{p.name}：采样体积必须大于 0")
 
-        readings = project.readings.get(p.key)
-        if readings is None:
-            errors.append(f"{p.name}：未录入检测数据")
-        elif total_points is not None:
-            count = len(point_values(readings))
-            if count != total_points:
+        if p.method is not Method.RADON and p.key not in project.blank_outdoor:
+            errors.append(f"{p.name}：未录入空白、室外样品读数")
+
+        if project.rooms and not any(p.key in room.readings for room in project.rooms):
+            errors.append(f"{p.name}：未录入测点读数")
+            continue
+        for room, expected in zip(project.rooms, point_counts):
+            values = room.readings.get(p.key)
+            if values is None:
+                errors.append(f"{p.name}：房间“{room.name}”未录入测点读数")
+            elif expected is not None and len(values) != expected:
                 errors.append(
-                    f"{p.name}：录入了 {count} 个测点读数，但房间布点后共有 {total_points} 个测点，请核对"
+                    f"{p.name}：房间“{room.name}”录入了 {len(values)} 个测点读数，"
+                    f"但该房间布点为 {expected} 个测点，请核对"
                 )
     return errors
 
@@ -260,10 +308,6 @@ def _to_dec(value: Any) -> Decimal | None:
     if isinstance(value, float):
         raise ValueError(f"数值应以字符串保存，读到了浮点数 {value!r}")
     return to_decimal(value)
-
-
-def _decs(values: list[Any]) -> list[Decimal]:
-    return [_to_dec(v) for v in values]
 
 
 def _date(value: date | None) -> str | None:
@@ -291,6 +335,7 @@ def _params_to_dict(params: Params) -> dict:
             "volume_l": _dec(params.volume_l),
             "nominal_volume_l": _dec(params.nominal_volume_l),
             "curve_date": _date(params.curve_date),
+            "desorber": _instrument_to_dict(params.desorber),
         }
     return d
 
@@ -311,38 +356,56 @@ def _params_from_dict(pollutant: Pollutant, d: dict) -> Params:
         nominal_volume_l=_to_dec(d["nominal_volume_l"]),
         curve_date=_to_date(d.get("curve_date")),
         instrument=instrument,
+        desorber=_instrument_from_dict(d.get("desorber", {})),
     )
 
 
-def _readings_to_dict(readings: Readings) -> dict:
-    if isinstance(readings, RadonReadings):
-        return {"values": [_dec(v) for v in readings.values]}
-    if isinstance(readings, SpectroReadings):
-        return {
-            "blank_abs": _dec(readings.blank_abs),
-            "outdoor_abs": _dec(readings.outdoor_abs),
-            "sample_abs": [_dec(v) for v in readings.sample_abs],
-        }
+def _blank_outdoor_to_dict(b: BlankOutdoor) -> dict:
+    if isinstance(b, SpectroBlankOutdoor):
+        return {"blank_abs": _dec(b.blank_abs), "outdoor_abs": _dec(b.outdoor_abs)}
     return {
-        "blank": _dec(readings.blank),
-        "outdoor": _dec(readings.outdoor),
-        "samples": [_dec(v) for v in readings.samples],
+        "blank": _dec(b.blank),
+        "outdoor": _dec(b.outdoor),
+        "blank_chromatogram": b.blank_chromatogram,
+        "outdoor_chromatogram": b.outdoor_chromatogram,
     }
 
 
-def _readings_from_dict(pollutant: Pollutant, d: dict) -> Readings:
-    if pollutant.method is Method.RADON:
-        return RadonReadings(_decs(d["values"]))
+def _blank_outdoor_from_dict(pollutant: Pollutant, d: dict) -> BlankOutdoor:
     if pollutant.method is Method.SPECTRO:
-        return SpectroReadings(_to_dec(d["blank_abs"]), _to_dec(d["outdoor_abs"]), _decs(d["sample_abs"]))
-    return GCReadings(_to_dec(d["blank"]), _to_dec(d["outdoor"]), _decs(d["samples"]))
+        return SpectroBlankOutdoor(_to_dec(d["blank_abs"]), _to_dec(d["outdoor_abs"]))
+    if pollutant.method is Method.GC:
+        return GCBlankOutdoor(
+            _to_dec(d["blank"]),
+            _to_dec(d["outdoor"]),
+            d.get("blank_chromatogram", ""),
+            d.get("outdoor_chromatogram", ""),
+        )
+    raise ValueError(f"{pollutant.name}没有空白、室外样品读数")
 
 
 def _pollutant(key: str) -> Pollutant:
-    for p in POLLUTANTS:
-        if p.key == key:
-            return p
-    raise ValueError(f"未知的检测项目：{key}")
+    try:
+        return POLLUTANTS_BY_KEY[key]
+    except KeyError:
+        raise ValueError(f"未知的检测项目：{key}") from None
+
+
+def _room_to_dict(r: Room) -> dict:
+    return {
+        "name": r.name,
+        "area_m2": _dec(r.area_m2),
+        "points_override": r.points_override,
+        "readings": {key: [_dec(v) for v in values] for key, values in r.readings.items()},
+    }
+
+
+def _room_from_dict(d: dict) -> Room:
+    readings = {}
+    for key, values in d.get("readings", {}).items():
+        _pollutant(key)  # 检查项目 key
+        readings[key] = [_to_dec(v) for v in values]
+    return Room(d["name"], _to_dec(d.get("area_m2")), d.get("points_override"), readings)
 
 
 def to_dict(project: IndoorAirProject) -> dict:
@@ -356,28 +419,28 @@ def to_dict(project: IndoorAirProject) -> dict:
             "project_name": info.project_name,
             "project_address": info.project_address,
             "client": info.client,
-            "participants": [{"role": x.role, "name": x.name} for x in info.participants],
+            "participants": {attr: getattr(info.participants, attr) for attr, _ in PARTICIPANT_ROLES},
             "inspectors": list(info.inspectors),
             "test_date": _date(info.test_date),
             "analysis_date": _date(info.analysis_date),
             "report_date": _date(info.report_date),
-            "building_class": info.building_class.name,
+            "building_class": None if info.building_class is None else info.building_class.name,
         },
         "environment": {
             "temp_c": _dec(project.environment.temp_c),
             "pressure_kpa": _dec(project.environment.pressure_kpa),
         },
-        "rooms": [
-            {"name": r.name, "area_m2": _dec(r.area_m2), "points_override": r.points_override} for r in project.rooms
-        ],
+        "rooms": [_room_to_dict(r) for r in project.rooms],
         "params": {key: _params_to_dict(v) for key, v in project.params.items()},
-        "readings": {key: _readings_to_dict(v) for key, v in project.readings.items()},
+        "blank_outdoor": {key: _blank_outdoor_to_dict(v) for key, v in project.blank_outdoor.items()},
     }
 
 
 def from_dict(d: dict) -> IndoorAirProject:
     info = d.get("info", {})
     env = d.get("environment", {})
+    participants = info.get("participants", {})
+    building_class = info.get("building_class")
     return IndoorAirProject(
         id=d["id"],
         simulated=bool(d.get("simulated", False)),
@@ -386,17 +449,19 @@ def from_dict(d: dict) -> IndoorAirProject:
             project_name=info.get("project_name", ""),
             project_address=info.get("project_address", ""),
             client=info.get("client", ""),
-            participants=[Participant(x.get("role", ""), x.get("name", "")) for x in info.get("participants", [])],
+            participants=Participants(**{attr: participants.get(attr, "") for attr, _ in PARTICIPANT_ROLES}),
             inspectors=list(info.get("inspectors", [])),
             test_date=_to_date(info.get("test_date")),
             analysis_date=_to_date(info.get("analysis_date")),
             report_date=_to_date(info.get("report_date")),
-            building_class=BuildingClass[info.get("building_class", BuildingClass.CLASS_I.name)],
+            building_class=None if building_class is None else BuildingClass[building_class],
         ),
         environment=Environment(_to_dec(env.get("temp_c")), _to_dec(env.get("pressure_kpa"))),
-        rooms=[Room(r["name"], _to_dec(r["area_m2"]), r.get("points_override")) for r in d.get("rooms", [])],
+        rooms=[_room_from_dict(r) for r in d.get("rooms", [])],
         params={key: _params_from_dict(_pollutant(key), v) for key, v in d.get("params", {}).items()},
-        readings={key: _readings_from_dict(_pollutant(key), v) for key, v in d.get("readings", {}).items()},
+        blank_outdoor={
+            key: _blank_outdoor_from_dict(_pollutant(key), v) for key, v in d.get("blank_outdoor", {}).items()
+        },
     )
 
 

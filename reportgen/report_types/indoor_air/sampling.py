@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 from reportgen.common.rounding import to_decimal
@@ -36,8 +36,12 @@ def points_for_area(area_m2: Decimal | int | float | str) -> int:
 @dataclass
 class Room:
     name: str
-    area_m2: Decimal
+    area_m2: Decimal | None
     points_override: int | None = None  # 需要时手动调整点数，平时为 None
+    # 本房间各测点的原始读数：键为检测项目 key，值按本房间测点顺序排列，个数应等于 point_count。
+    # 读数跟着房间走，调整房间顺序或删除房间时不会错位到别的房间（indoor-air.md §8）。
+    # 氡为实测浓度，甲醛、氨为吸光度 A，苯系物、TVOC 为色谱工作站报告含量。
+    readings: dict[str, list[Decimal]] = field(default_factory=dict)
 
     @property
     def point_count(self) -> int:
