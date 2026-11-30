@@ -84,7 +84,43 @@ def test_header_fields(wb_11):
     assert formaldehyde["H3"].value == "检测时间：2026.11.20  分析时间：2026.11.21"
     assert formaldehyde["I6"].value == "2026.11.01"
     assert ammonia["I4"].value == "靛酚蓝分光光度法"
-    assert benzene["B11"].value == "PT-benzene-0" and benzene["B13"].value == "PT-benzene-W"
+    # 苯、甲苯、二甲苯共用一张谱图，TVOC 单独一张
+    for ws in wb_11.worksheets[3:6]:
+        assert (ws["B11"].value, ws["B13"].value) == ("PT-B-0", "PT-B-W")
+    assert (wb_11.worksheets[6]["B11"].value, wb_11.worksheets[6]["B13"].value) == ("PT-T-0", "PT-T-W")
+
+
+def test_empty_chromatogram_numbers_left_blank():
+    project = make_project()
+    project.chromatograms = {}
+    ws = _build(project).worksheets[3]
+    assert not ws["B11"].value and not ws["B13"].value
+
+
+def test_all_cells_use_songti(wb_11):
+    for ws in wb_11.worksheets:
+        names = {c.font.name for c in ws._cells.values() if c.has_style}
+        assert names == {render.FONT_NAME}, ws.title
+    assert wb_11.worksheets[1]["A2"].font.b and wb_11.worksheets[1]["A2"].font.sz == 17  # 字号、加粗不变
+
+
+def test_fits_one_page_when_points_are_few(wb_11):
+    for ws in wb_11.worksheets:
+        assert ws.sheet_properties.pageSetUpPr.fitToPage
+        assert (ws.page_setup.fitToWidth, ws.page_setup.fitToHeight) == (1, 1)
+        assert int(ws.page_setup.paperSize) == 9 and ws.page_setup.orientation == "portrait"
+
+
+def test_many_points_span_pages_with_repeated_header():
+    project = make_project()
+    room = Room("大厅", D("9500"))  # 5 + 9 = 14 点
+    room.readings = {k: (v * 3)[:14] for k, v in project.rooms[0].readings.items()}
+    project.rooms += [room, Room("大厅2", D("9500"), readings={k: list(v) for k, v in room.readings.items()})]
+    wb = _build(project)  # 共 39 点
+    formaldehyde = wb.worksheets[1]
+    assert (formaldehyde.page_setup.fitToWidth, formaldehyde.page_setup.fitToHeight) == (1, 0)
+    assert formaldehyde.print_title_rows == "$1:$12"
+    assert wb.worksheets[3].print_title_rows == "$1:$15"
 
 
 def test_radon_values(wb_11):

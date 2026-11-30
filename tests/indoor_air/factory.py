@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal as D
 
 from reportgen.report_types.indoor_air.models import (
+    Chromatogram,
     GCBlankOutdoor,
     IndoorAirProject,
     Participants,
@@ -56,7 +57,7 @@ def make_project(**kwargs) -> IndoorAirProject:
             for key, data in (("formaldehyde", s.FORMALDEHYDE), ("ammonia", s.AMMONIA))
         },
         **{
-            key: GCBlankOutdoor(D(blank), D(outdoor), f"PT-{key}-0", f"PT-{key}-W")
+            key: GCBlankOutdoor(D(blank), D(outdoor))
             for key, (blank, outdoor, _) in s.GC.items()
         },
     }
@@ -76,6 +77,7 @@ def make_project(**kwargs) -> IndoorAirProject:
         rooms=make_rooms(),
         params=params,
         blank_outdoor=blank_outdoor,
+        chromatograms={"btex": Chromatogram("PT-B-0", "PT-B-W"), "tvoc": Chromatogram("PT-T-0", "PT-T-W")},
         **kwargs,
     )
     project.environment.temp_c = s.TEMP_C

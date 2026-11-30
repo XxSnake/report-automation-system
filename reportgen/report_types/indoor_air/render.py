@@ -8,6 +8,7 @@
 - 显示位数：模板单元格有明确数字格式（如 0.0000_ ）时沿用；模板为"常规"时，
   录入值按录入时的小数位显示，计算值用 `_DEFAULT_FORMATS` 中的默认格式（indoor-air.md §5.1）。
 - 公司名称由本机设置提供（不入库），模拟项目带"模拟数据·仅供培训"页眉水印。
+- 打印：字体统一为宋体；每张表缩放到一页宽，测点不太多时整张缩到一页，否则纵向分页并重复表头。
 """
 
 from __future__ import annotations
@@ -34,6 +35,12 @@ TEMPLATE = Path(__file__).parent / "assets" / "raw_records_reference.xlsx"
 TEMPLATE_POINTS = 11  # 模板固定的测点行数
 BLANK_SAMPLE_NO = 0  # 空白样品编号（与原表一致）；室外样品编号 = 室内测点数 + 1
 WATERMARK_TEXT = "模拟数据·仅供培训"
+FONT_NAME = "宋体"  # 记录表一律用宋体（用户确认，原表即为宋体）
+
+# 打印：A4 纵向（模板 paperSize = 9）。整张表能以不小于 MIN_SCALE 的比例缩进一页时就缩成一页，
+# 否则一页宽、纵向分页，并在每页重复表头行。
+_A4_HEIGHT_IN = 11.69
+_MIN_SCALE = 0.75
 
 # 模板为"常规"格式的计算值所用的默认显示格式（待用户确认，indoor-air.md §9）
 _CONC_SPECTRO = "0.0000_ "  # 甲醛、氨：含量、浓度，与同表其他浓度栏一致
@@ -94,6 +101,8 @@ def build_raw_records(
             _fill_gc(ws, layout, project, result, pr, groups)
         if project.simulated:
             _add_watermark(ws)
+        _use_font(ws, FONT_NAME)
+        _fit_to_page(ws, layout)
 
     props = wb.properties
     props.creator = "reportgen"
@@ -200,7 +209,7 @@ def gc_explanation(pollutant: Pollutant, nominal_volume_l: Decimal) -> str:
     vn = _plain(nominal_volume_l)
     return (
         "计算过程说明：\n"
-        f"（1）报告含量(mg/m3)：见所附色谱分析报告中“{source}”，为色谱工作站按采样体积{vn}L计算的含量；\n"
+        f"（1）报告含量(mg/m3)：见所附色谱分析报告中“{source}”（按采样体积{vn}L计）；\n"
         "（2）样品实际含量(mg/m3)=样品报告含量-空白样品报告含量；\n"
         f"（3）室外样品标准状态浓度(mg/m3)=室外样品实际含量×{vn}/V0；\n"
         f"（4）扣除室外含量(mg/m3)=样品实际含量×{vn}/V0-室外样品标准状态浓度；\n"
@@ -238,12 +247,12 @@ def _placeholders(project: IndoorAirProject, pollutant: Pollutant, company: str)
     if isinstance(params, (SpectroParams, GCParams)):
         values["curve_date"] = _fmt_date(params.curve_date)
     if isinstance(params, GCParams):
-        bo: GCBlankOutdoor = project.blank_outdoor[pollutant.key]
+        chromatogram = project.chromatogram_for(pollutant.key)  # 苯系物共用一张谱图
         values |= {
             "td_instrument_model": params.desorber.model,
             "td_instrument_serial": params.desorber.serial,
-            "chromatogram_blank": bo.blank_chromatogram,
-            "chromatogram_outdoor": bo.outdoor_chromatogram,
+            "chromatogram_blank": chromatogram.blank,
+            "chromatogram_outdoor": chromatogram.outdoor,
         }
     return values
 
@@ -271,6 +280,38 @@ def _add_watermark(ws: Worksheet) -> None:
         header.center.size = 20
         header.center.font = "宋体,Bold"
         header.center.color = "FF0000"
+
+
+# ---------------------------------------------------------------- 字体、打印
+
+
+def _use_font(ws: Worksheet, name: str) -> None:
+    """全部单元格改用指定字体，字号、加粗等保持不变。"""
+    for cell in ws._cells.values():
+        if cell.has_style and cell.font.name != name:
+            font = copy(cell.font)
+            font.name = name
+            cell.font = font
+
+
+def _content_height_pt(ws: Worksheet) -> float:
+    """打印区域的总行高（磅）。"""
+    _, min_row, _, max_row = range_boundaries(ws.print_area.split("!")[-1].replace("$", ""))
+    default = ws.sheet_format.defaultRowHeight or 15
+    return sum(ws.row_dimensions[r].height or default for r in range(min_row, max_row + 1))
+
+
+def _fit_to_page(ws: Worksheet, layout: _Layout) -> None:
+    """一页宽；能以不小于 _MIN_SCALE 的比例放进一页时整张缩成一页，否则纵向分页并重复表头。"""
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.fitToWidth = 1
+    margins = ws.page_margins
+    printable = (_A4_HEIGHT_IN - margins.top - margins.bottom) * 72
+    if _content_height_pt(ws) * _MIN_SCALE <= printable:
+        ws.page_setup.fitToHeight = 1
+    else:
+        ws.page_setup.fitToHeight = 0  # 不限页数
+        ws.print_title_rows = f"1:{layout.first_row - 1}"
 
 
 # ---------------------------------------------------------------- 写数值

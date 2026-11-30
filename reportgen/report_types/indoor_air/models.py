@@ -170,15 +170,33 @@ class SpectroBlankOutdoor:
 
 @dataclass
 class GCBlankOutdoor:
-    """苯系物、TVOC：空白、室外样品的色谱工作站"报告含量"（mg/m³）及谱图编号。"""
+    """苯系物、TVOC：空白、室外样品的色谱工作站"报告含量"（mg/m³）。"""
 
     blank: Decimal  # 空白
     outdoor: Decimal  # 室外
-    blank_chromatogram: str = ""  # 空白样品谱图编号
-    outdoor_chromatogram: str = ""  # 室外样品谱图编号
 
 
 BlankOutdoor = SpectroBlankOutdoor | GCBlankOutdoor
+
+
+# ---------------------------------------------------------------- 色谱谱图编号
+# 苯、甲苯、二甲苯共用一张谱图，TVOC 单独一张（用户确认，indoor-air.md §9），
+# 所以谱图编号按谱图录入，而不是按检测项目录入。可以留空，由检测人员手写。
+
+CHROMATOGRAM_GROUPS: dict[str, str] = {"benzene": "btex", "toluene": "btex", "xylene": "btex", "tvoc": "tvoc"}
+CHROMATOGRAM_NAMES: dict[str, str] = {"btex": "苯系物", "tvoc": "TVOC"}
+
+
+@dataclass
+class Chromatogram:
+    """一张谱图上空白、室外样品的谱图编号。"""
+
+    blank: str = ""
+    outdoor: str = ""
+
+
+def _default_chromatograms() -> dict[str, Chromatogram]:
+    return {group: Chromatogram() for group in CHROMATOGRAM_NAMES}
 
 
 # ---------------------------------------------------------------- 项目
@@ -193,6 +211,8 @@ class IndoorAirProject:
     rooms: list[Room] = field(default_factory=list)  # 各测点读数在 Room.readings 中
     params: dict[str, Params] = field(default_factory=default_params)  # 键为检测项目 key
     blank_outdoor: dict[str, BlankOutdoor] = field(default_factory=dict)  # 键为检测项目 key；未录入的不出现
+    # 谱图编号，键为 CHROMATOGRAM_NAMES 中的谱图（"btex" 苯系物、"tvoc"）
+    chromatograms: dict[str, Chromatogram] = field(default_factory=_default_chromatograms)
 
     @property
     def output_report_no(self) -> str:
@@ -203,6 +223,10 @@ class IndoorAirProject:
 
     def sample_points(self) -> list[SamplePoint]:
         return expand_points(self.rooms)
+
+    def chromatogram_for(self, key: str) -> Chromatogram:
+        """某色谱检测项目所在谱图的编号（苯、甲苯、二甲苯共用一张）。"""
+        return self.chromatograms.get(CHROMATOGRAM_GROUPS[key], Chromatogram())
 
     def point_readings(self, key: str) -> list[Decimal]:
         """某检测项目全部测点的读数，按房间顺序、房间内测点顺序排列（与 sample_points 对应）。"""
@@ -363,24 +387,14 @@ def _params_from_dict(pollutant: Pollutant, d: dict) -> Params:
 def _blank_outdoor_to_dict(b: BlankOutdoor) -> dict:
     if isinstance(b, SpectroBlankOutdoor):
         return {"blank_abs": _dec(b.blank_abs), "outdoor_abs": _dec(b.outdoor_abs)}
-    return {
-        "blank": _dec(b.blank),
-        "outdoor": _dec(b.outdoor),
-        "blank_chromatogram": b.blank_chromatogram,
-        "outdoor_chromatogram": b.outdoor_chromatogram,
-    }
+    return {"blank": _dec(b.blank), "outdoor": _dec(b.outdoor)}
 
 
 def _blank_outdoor_from_dict(pollutant: Pollutant, d: dict) -> BlankOutdoor:
     if pollutant.method is Method.SPECTRO:
         return SpectroBlankOutdoor(_to_dec(d["blank_abs"]), _to_dec(d["outdoor_abs"]))
     if pollutant.method is Method.GC:
-        return GCBlankOutdoor(
-            _to_dec(d["blank"]),
-            _to_dec(d["outdoor"]),
-            d.get("blank_chromatogram", ""),
-            d.get("outdoor_chromatogram", ""),
-        )
+        return GCBlankOutdoor(_to_dec(d["blank"]), _to_dec(d["outdoor"]))
     raise ValueError(f"{pollutant.name}没有空白、室外样品读数")
 
 
@@ -433,6 +447,7 @@ def to_dict(project: IndoorAirProject) -> dict:
         "rooms": [_room_to_dict(r) for r in project.rooms],
         "params": {key: _params_to_dict(v) for key, v in project.params.items()},
         "blank_outdoor": {key: _blank_outdoor_to_dict(v) for key, v in project.blank_outdoor.items()},
+        "chromatograms": {g: {"blank": c.blank, "outdoor": c.outdoor} for g, c in project.chromatograms.items()},
     }
 
 
@@ -462,7 +477,17 @@ def from_dict(d: dict) -> IndoorAirProject:
         blank_outdoor={
             key: _blank_outdoor_from_dict(_pollutant(key), v) for key, v in d.get("blank_outdoor", {}).items()
         },
+        chromatograms=_chromatograms_from_dict(d.get("chromatograms", {})),
     )
+
+
+def _chromatograms_from_dict(d: dict) -> dict[str, Chromatogram]:
+    result = _default_chromatograms()
+    for group, c in d.items():
+        if group not in CHROMATOGRAM_NAMES:
+            raise ValueError(f"未知的谱图：{group}")
+        result[group] = Chromatogram(c.get("blank", ""), c.get("outdoor", ""))
+    return result
 
 
 def project_store(root: Path | str = DEFAULT_DATA_DIR) -> ProjectStore[IndoorAirProject]:

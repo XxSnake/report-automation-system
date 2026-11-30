@@ -9,6 +9,7 @@ from reportgen.common.rounding import round_to
 from reportgen.common.settings import Settings, load_settings, save_settings
 from reportgen.report_types.indoor_air import calc
 from reportgen.report_types.indoor_air.models import (
+    Chromatogram,
     GCParams,
     IndoorAirProject,
     Instrument,
@@ -109,6 +110,14 @@ def test_calculate_radon_and_points(saved_and_loaded):
     assert radon.room_values[1] == D("39.8")
     assert radon.room_values[0] == sum(RADON[:5]) / 5
     assert list(result.pollutants) == [p.key for p in POLLUTANTS]
+
+
+def test_chromatograms_shared_by_btex(saved_and_loaded):
+    original, loaded, _ = saved_and_loaded
+    assert loaded.chromatograms == original.chromatograms
+    assert loaded.chromatogram_for("toluene") == loaded.chromatogram_for("xylene") == Chromatogram("PT-B-0", "PT-B-W")
+    assert loaded.chromatogram_for("tvoc") == Chromatogram("PT-T-0", "PT-T-W")
+    assert IndoorAirProject().chromatogram_for("benzene") == Chromatogram()  # 默认留空
 
 
 def test_participants_fixed_roles_in_order():
