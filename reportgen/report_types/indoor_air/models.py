@@ -88,7 +88,7 @@ class GCParams:
     """苯、甲苯、二甲苯、TVOC（气相色谱法）的参数。"""
 
     volume_l: Decimal = Decimal(10)  # 实际采样体积 V
-    # 色谱工作站计算"报告含量"所用的名义体积（含义待确认，见 indoor-air.md §8）
+    # 色谱工作站计算"报告含量"所用的名义体积（含义待确认，见 indoor-air.md §9）
     nominal_volume_l: Decimal = Decimal(10)
     curve_date: date | None = None
     instrument: Instrument = field(default_factory=Instrument)
@@ -101,7 +101,7 @@ def default_params() -> dict[str, Params]:
     """新建项目时的参数默认值，每个项目可修改。
 
     计算因子、采样体积取自示例原始记录（tests/indoor_air/sample_data.py）。
-    这些默认值是否长期固定，尚待确认（indoor-air.md §8）。
+    这些参数已确认长期固定（indoor-air.md §9），后续改为全局默认值统一维护。
     """
     params: dict[str, Params] = {}
     for p in POLLUTANTS:
