@@ -1,0 +1,92 @@
+"""项目存储（阶段一）：每个项目一个 JSON 文件，默认存放在 data/ 目录。
+
+文件格式：
+    {
+      "report_type": "indoor_air",   报告类型，读取时核对
+      "schema_version": 1,           录入数据结构版本，结构变化时递增并在读取时迁移
+      "data": {...}                  报告类型模块 models.to_dict 的结果，文件名为 data["id"]
+    }
+
+数值在 data 中以字符串保存（见各报告类型的 models.py），保证 Decimal 读回不丢精度。
+data/ 已在 .gitignore 中忽略，不要提交真实项目数据。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from collections.abc import Callable
+from pathlib import Path
+from typing import Generic, TypeVar
+
+DEFAULT_DATA_DIR = Path("data")
+SCHEMA_VERSION = 1
+
+_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+T = TypeVar("T")
+
+
+class ProjectStore(Generic[T]):
+    """某一报告类型的项目存储。
+
+    to_dict / from_dict 由报告类型模块提供，存储层不关心项目内部结构，只要求 data 中有 "id"。
+    """
+
+    def __init__(
+        self,
+        report_type: str,
+        to_dict: Callable[[T], dict],
+        from_dict: Callable[[dict], T],
+        root: Path | str = DEFAULT_DATA_DIR,
+    ):
+        self.report_type = report_type
+        self._to_dict = to_dict
+        self._from_dict = from_dict
+        self.root = Path(root)
+
+    def path_for(self, project_id: str) -> Path:
+        # id 会成为文件名，限制字符以免写到 data/ 之外
+        if not _ID_PATTERN.match(project_id):
+            raise ValueError(f"项目编号只能包含字母、数字、下划线和连字符：{project_id!r}")
+        return self.root / f"{project_id}.json"
+
+    def save(self, project: T) -> Path:
+        data = self._to_dict(project)
+        path = self.path_for(data["id"])
+        doc = {"report_type": self.report_type, "schema_version": SCHEMA_VERSION, "data": data}
+        self.root.mkdir(parents=True, exist_ok=True)
+        # 先写临时文件再替换，避免写到一半中断导致项目文件损坏
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+        return path
+
+    def load(self, project_id: str) -> T:
+        path = self.path_for(project_id)
+        if not path.exists():
+            raise FileNotFoundError(f"找不到项目：{project_id}")
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if doc.get("report_type") != self.report_type:
+            raise ValueError(f"项目 {project_id} 的报告类型是 {doc.get('report_type')!r}，不是 {self.report_type!r}")
+        if doc.get("schema_version") != SCHEMA_VERSION:
+            raise ValueError(f"项目 {project_id} 的数据版本 {doc.get('schema_version')!r} 不受支持")
+        return self._from_dict(doc["data"])
+
+    def list_ids(self) -> list[str]:
+        """本报告类型的全部项目编号。"""
+        if not self.root.exists():
+            return []
+        ids = []
+        for path in sorted(self.root.glob("*.json")):
+            try:
+                doc = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if doc.get("report_type") == self.report_type:
+                ids.append(path.stem)
+        return ids
+
+    def delete(self, project_id: str) -> None:
+        self.path_for(project_id).unlink()
