@@ -3,7 +3,7 @@
 文件格式：
     {
       "report_type": "indoor_air",   报告类型，读取时核对
-      "schema_version": 1,           录入数据结构版本，结构变化时递增并在读取时迁移
+      "schema_version": 2,           录入数据结构版本，结构变化时递增并在读取时迁移
       "data": {...}                  报告类型模块 models.to_dict 的结果，文件名为 data["id"]
     }
 
@@ -21,11 +21,21 @@ from pathlib import Path
 from typing import Generic, TypeVar
 
 DEFAULT_DATA_DIR = Path("data")
-SCHEMA_VERSION = 1
+# 2：室内空气测点读数改为按房间保存、参建单位改为 4 个固定角色（design.md §9）。
+#    版本 1 时尚无真实项目数据，不提供迁移，读到旧文件直接提示版本不受支持。
+SCHEMA_VERSION = 2
 
 _ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 T = TypeVar("T")
+
+
+def write_json(path: Path, doc: dict) -> None:
+    """写 JSON 文件（UTF-8、中文不转义）。先写临时文件再替换，避免写到一半中断导致文件损坏。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
 
 
 class ProjectStore(Generic[T]):
@@ -56,11 +66,7 @@ class ProjectStore(Generic[T]):
         data = self._to_dict(project)
         path = self.path_for(data["id"])
         doc = {"report_type": self.report_type, "schema_version": SCHEMA_VERSION, "data": data}
-        self.root.mkdir(parents=True, exist_ok=True)
-        # 先写临时文件再替换，避免写到一半中断导致项目文件损坏
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, path)
+        write_json(path, doc)
         return path
 
     def load(self, project_id: str) -> T:

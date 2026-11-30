@@ -1,77 +1,33 @@
 """录入数据结构：保存 → 读取 → 计算，结果应与直接调用 calc 的测试一致。"""
 
 import json
-from datetime import date
 from decimal import Decimal as D
 
 import pytest
 
 from reportgen.common.rounding import round_to
+from reportgen.common.settings import Settings, load_settings, save_settings
 from reportgen.report_types.indoor_air import calc
 from reportgen.report_types.indoor_air.models import (
+    Chromatogram,
     GCParams,
-    GCReadings,
     IndoorAirProject,
     Instrument,
-    Participant,
-    ProjectInfo,
-    RadonReadings,
-    SpectroParams,
-    SpectroReadings,
+    Participants,
     ValidationError,
     default_params,
     from_dict,
+    new_project,
     project_store,
+    set_default_params,
     to_dict,
     validate,
 )
 from reportgen.report_types.indoor_air.sampling import Room
-from reportgen.report_types.indoor_air.standards import POLLUTANTS, BuildingClass
+from reportgen.report_types.indoor_air.standards import POLLUTANTS
 
 from . import sample_data as s
-
-# 房间面积、氡值为编造的示意值（样例记录中没有）；面积只需与样例的布点（5、1、5 点）一致
-ROOMS = [Room("房间A", D("620.5")), Room("房间B", D("38")), Room("房间C", D("812"))]
-RADON = [D(x) for x in "52.3 48.1 60.0 45.7 50.2 39.8 41.5 47.0 55.6 44.4 49.9".split()]
-
-
-def make_project(**kwargs) -> IndoorAirProject:
-    params = default_params()
-    for key in ("formaldehyde", "ammonia"):
-        data = getattr(s, key.upper())
-        params[key] = SpectroParams(factor=data["factor"], volume_l=data["volume_l"], curve_date=date(2026, 11, 1))
-    readings = {
-        "radon": RadonReadings(list(RADON)),
-        **{
-            key: SpectroReadings(data["blank_abs"], data["outdoor_abs"], list(data["sample_abs"]))
-            for key, data in (("formaldehyde", s.FORMALDEHYDE), ("ammonia", s.AMMONIA))
-        },
-        **{
-            key: GCReadings(D(blank), D(outdoor), [D(x) for x in samples.split()])
-            for key, (blank, outdoor, samples) in s.GC.items()
-        },
-    }
-    project = IndoorAirProject(
-        info=ProjectInfo(
-            report_no="SN2026-001",
-            project_name="示例工程",
-            project_address="示例地址",
-            client="示例委托单位",
-            participants=[Participant("施工单位", "示例施工单位")],
-            inspectors=["检测员甲", "检测员乙"],
-            test_date=date(2026, 11, 20),
-            analysis_date=date(2026, 11, 21),
-            report_date=date(2026, 11, 25),
-            building_class=BuildingClass.CLASS_II,
-        ),
-        rooms=[Room(r.name, r.area_m2) for r in ROOMS],
-        params=params,
-        readings=readings,
-        **kwargs,
-    )
-    project.environment.temp_c = s.TEMP_C
-    project.environment.pressure_kpa = s.PRESSURE_KPA
-    return project
+from .factory import RADON, make_project, point_readings
 
 
 @pytest.fixture
@@ -93,12 +49,20 @@ def test_numbers_saved_as_strings_without_losing_precision(saved_and_loaded):
     assert doc["report_type"] == "indoor_air"
     data = doc["data"]
     assert data["environment"] == {"temp_c": "23.6", "pressure_kpa": "80"}
-    assert data["readings"]["formaldehyde"]["sample_abs"][5] == "0.12"
-    assert data["readings"]["radon"]["values"][2] == "60.0"  # 末尾 0 保留
+    assert data["rooms"][1]["readings"]["formaldehyde"] == ["0.12"]  # 房间B 只有 1 个点
+    assert data["rooms"][0]["readings"]["radon"][2] == "60.0"  # 末尾 0 保留
+    assert data["blank_outdoor"]["benzene"]["blank"] == "0.008"
     assert data["info"]["building_class"] == "CLASS_II"
     assert data["info"]["test_date"] == "2026-11-20"
-    assert loaded.readings["radon"].values[2].as_tuple() == D("60.0").as_tuple()
-    assert all(isinstance(v, D) for v in loaded.readings["benzene"].samples)
+    assert data["info"]["participants"] == {
+        "owner": "示例建设单位",
+        "designer": "",
+        "supervisor": "",
+        "contractor": "示例施工单位",
+    }
+    assert doc["schema_version"] == 2
+    assert loaded.rooms[0].readings["radon"][2].as_tuple() == D("60.0").as_tuple()
+    assert all(isinstance(v, D) for v in loaded.point_readings("benzene"))
 
 
 def test_float_in_json_is_rejected():
@@ -148,6 +112,19 @@ def test_calculate_radon_and_points(saved_and_loaded):
     assert list(result.pollutants) == [p.key for p in POLLUTANTS]
 
 
+def test_chromatograms_shared_by_btex(saved_and_loaded):
+    original, loaded, _ = saved_and_loaded
+    assert loaded.chromatograms == original.chromatograms
+    assert loaded.chromatogram_for("toluene") == loaded.chromatogram_for("xylene") == Chromatogram("PT-B-0", "PT-B-W")
+    assert loaded.chromatogram_for("tvoc") == Chromatogram("PT-T-0", "PT-T-W")
+    assert IndoorAirProject().chromatogram_for("benzene") == Chromatogram()  # 默认留空
+
+
+def test_participants_fixed_roles_in_order():
+    p = Participants(owner="甲", designer="乙", supervisor="丙", contractor="丁")
+    assert p.items() == [("建设单位", "甲"), ("设计单位", "乙"), ("监理单位", "丙"), ("施工单位", "丁")]
+
+
 def test_default_params_from_sample_record():
     params = default_params()
     assert params["formaldehyde"].factor == D("2.75") and params["formaldehyde"].volume_l == D(20)
@@ -176,18 +153,86 @@ def test_simulated_flag_and_report_no(tmp_path):
     assert make_project().output_report_no == "SN2026-001"
 
 
+def test_global_default_params_from_settings(tmp_path):
+    settings = Settings(company="示例公司")
+    params = default_params()
+    params["ammonia"].factor = D("12.50")
+    params["benzene"].instrument = Instrument("GC-型号", "YQ-01")
+    params["benzene"].desorber = Instrument("TD-型号", "YQ-02")
+    set_default_params(settings, params)
+    save_settings(settings, tmp_path)
+
+    loaded = load_settings(tmp_path)
+    assert loaded.company == "示例公司"
+    project = new_project(loaded)
+    assert project.params["ammonia"].factor == D("12.50")
+    assert project.params["benzene"].desorber == Instrument("TD-型号", "YQ-02")
+    assert project.params["formaldehyde"].factor == D("2.75")  # 未改的沿用代码默认值
+    # 项目里单独修改，不影响全局默认值
+    project.params["ammonia"].factor = D("13")
+    assert new_project(loaded).params["ammonia"].factor == D("12.50")
+
+
+def test_settings_may_override_only_some_fields():
+    settings = Settings(report_types={"indoor_air": {"params": {"formaldehyde": {"factor": "2.80"}}}})
+    params = default_params(settings)
+    assert params["formaldehyde"].factor == D("2.80")
+    assert params["formaldehyde"].volume_l == D(20)
+
+
+def test_missing_settings_file_gives_code_defaults(tmp_path):
+    settings = load_settings(tmp_path)
+    assert settings.company == ""
+    assert new_project(settings).params == default_params()
+
+
 def test_valid_project_has_no_errors():
     assert validate(make_project()) == []
 
 
-def test_reading_count_must_match_points():
+def test_building_class_has_no_default():
     project = make_project()
-    project.readings["ammonia"].sample_abs.pop()
+    project.info.building_class = None
+    assert validate(project) == ["未选择工程类别（Ⅰ类/Ⅱ类）"]
+    assert IndoorAirProject().info.building_class is None
+
+
+def test_building_class_none_round_trip():
+    project = IndoorAirProject()
+    assert from_dict(to_dict(project)).info.building_class is None
+
+
+def test_reading_count_checked_per_room():
+    project = make_project()
+    project.rooms[0].readings["ammonia"].pop()
     errors = validate(project)
-    assert errors == ["氨：录入了 10 个测点读数，但房间布点后共有 11 个测点，请核对"]
+    assert errors == ["氨：房间“房间A”录入了 4 个测点读数，但该房间布点为 5 个测点，请核对"]
     with pytest.raises(ValidationError) as e:
         calc.calculate(project)
     assert e.value.errors == errors
+
+
+def test_readings_follow_room_when_reordered():
+    """调整房间顺序后，读数跟着房间走，房间取值不变。"""
+    original = calc.calculate(make_project())
+    project = make_project()
+    project.rooms.reverse()
+    assert validate(project) == []
+    result = calc.calculate(project)
+    for key in result.pollutants:
+        assert result.pollutants[key].room_values == original.pollutants[key].room_values[::-1]
+    assert [p.label for p in result.points][:5] == [f"房间C{i}号点" for i in range(1, 6)]
+
+
+def test_replacing_room_with_same_point_count_is_caught():
+    """删掉一个房间再加一个点数相同的房间：总点数不变，但新房间没有读数，必须报错。"""
+    project = make_project()
+    del project.rooms[1]
+    project.rooms.append(Room("房间D", D("20")))
+    assert sum(r.point_count for r in project.rooms) == 11
+    errors = validate(project)
+    assert len(errors) == len(POLLUTANTS)
+    assert errors[0] == "氡：房间“房间D”未录入测点读数"
 
 
 def test_points_override_changes_expected_count():
@@ -195,14 +240,32 @@ def test_points_override_changes_expected_count():
     project.rooms[1].points_override = 2
     errors = validate(project)
     assert len(errors) == len(POLLUTANTS)
-    assert errors[0] == "氡：录入了 11 个测点读数，但房间布点后共有 12 个测点，请核对"
+    assert errors[0] == "氡：房间“房间B”录入了 1 个测点读数，但该房间布点为 2 个测点，请核对"
 
 
 def test_missing_data_errors():
     project = IndoorAirProject()
     errors = validate(project)
     assert "未录入温度" in errors and "未录入大气压" in errors and "未录入房间" in errors
-    assert "甲醛：未录入检测数据" in errors
+    assert "未选择工程类别（Ⅰ类/Ⅱ类）" in errors
+    assert "甲醛：未录入空白、室外样品读数" in errors
+    assert not any(e.startswith("氡：") for e in errors)  # 氡没有空白、室外样品
+
+
+def test_pollutant_without_any_point_readings_reported_once():
+    project = make_project()
+    for room in project.rooms:
+        del room.readings["tvoc"]
+    assert validate(project) == ["TVOC：未录入测点读数"]
+
+
+def test_room_names_must_be_filled_and_unique():
+    project = make_project()
+    project.rooms[2].name = "房间A"
+    project.rooms[1].name = " "
+    errors = validate(project)
+    assert "第 2 个房间未填写名称" in errors
+    assert "房间名称重复：“房间A”出现了 2 次" in errors
 
 
 def test_bad_room_reported_in_chinese():
@@ -220,3 +283,8 @@ def test_new_project_is_saveable_while_incomplete(tmp_path):
     store.save(project)
     assert store.load(project.id) == project
     assert store.list_ids() == [project.id]
+
+
+def test_point_readings_in_point_order():
+    project = make_project()
+    assert project.point_readings("ammonia") == point_readings()["ammonia"]

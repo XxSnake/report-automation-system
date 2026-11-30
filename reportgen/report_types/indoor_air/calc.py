@@ -180,17 +180,18 @@ def calculate(project: IndoorAirProject) -> ProjectResult:
     results: dict[str, PollutantResult] = {}
     for pollutant in POLLUTANTS:
         params = project.params[pollutant.key]
-        readings = project.readings[pollutant.key]
+        samples = project.point_readings(pollutant.key)  # 按测点顺序，读数随房间保存
         detail: SpectroResult | GCResult | None
         if pollutant.method is Method.RADON:
-            detail, values, outdoor = None, calc_radon(readings.values), None
+            detail, values, outdoor = None, calc_radon(samples), None
         elif pollutant.method is Method.SPECTRO:
+            bo = project.blank_outdoor[pollutant.key]
             detail = calc_spectro(
                 SpectroInput(
                     factor=params.factor,
-                    blank_abs=readings.blank_abs,
-                    outdoor_abs=readings.outdoor_abs,
-                    sample_abs=readings.sample_abs,
+                    blank_abs=bo.blank_abs,
+                    outdoor_abs=bo.outdoor_abs,
+                    sample_abs=samples,
                     volume_l=params.volume_l,
                     temp_c=env.temp_c,
                     pressure_kpa=env.pressure_kpa,
@@ -198,11 +199,12 @@ def calculate(project: IndoorAirProject) -> ProjectResult:
             )
             values, outdoor = [p.actual for p in detail.points], detail.outdoor_conc
         else:
+            bo = project.blank_outdoor[pollutant.key]
             detail = calc_gc(
                 GCInput(
-                    blank_reported=readings.blank,
-                    outdoor_reported=readings.outdoor,
-                    sample_reported=readings.samples,
+                    blank_reported=bo.blank,
+                    outdoor_reported=bo.outdoor,
+                    sample_reported=samples,
                     temp_c=env.temp_c,
                     pressure_kpa=env.pressure_kpa,
                     volume_l=params.volume_l,

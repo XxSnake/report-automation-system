@@ -18,5 +18,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["reportgen*"]
 
+[tool.setuptools.package-data]
+# 原始记录表版式模板（脱敏副本）
+"reportgen.report_types.indoor_air" = ["assets/*.xlsx"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
