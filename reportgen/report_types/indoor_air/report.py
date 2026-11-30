@@ -28,7 +28,7 @@ from docx.image.exceptions import UnrecognizedImageError
 from docx.oxml import parse_xml
 from docx.oxml.ns import qn
 from docx.parts.hdrftr import FooterPart, HeaderPart
-from docx.shared import Twips
+from docx.shared import Emu, Twips
 from docx.text.paragraph import Paragraph
 from lxml import etree
 
@@ -115,7 +115,10 @@ def build_report(
         raise ValueError("计算结果与项目的测点不一致，请重新计算")
     values = _placeholders(project, settings)  # 缺少信息时报错
     logos, notices = _logos(settings, data_root)
-    summary = sampling_summary(project.rooms)
+    try:
+        summary = sampling_summary(project.rooms, project.sampling_bands)
+    except ValueError as e:
+        raise ValidationError([str(e)]) from None
     building_class = project.info.building_class
 
     doc = docx.Document(str(template))
@@ -673,17 +676,41 @@ def _use_numpages(header: etree._Element) -> None:
 
 
 def _replace_logo(part, path: Path) -> None:
-    """把模板的灰色占位图换成 Logo 图片；图片框的尺寸、位置保持模板原样。"""
+    """把模板的灰色占位图换成 Logo 图片，保持图片原比例，缩放到能放进模板图片框（宽、高都不超过原框）。
+
+    图片比框扁或窄时，缩小后少出的高度平均加到段前、段后，原框占的高度不变，下面的内容不挪位；
+    水平方向沿用段落原来的对齐（封面居中、页眉靠左）。
+    """
     blips = list(part.element.iter(qn("a:blip")))
     if len(blips) != 1:
         raise RuntimeError(f"报告模板与预期不符：{part.partname} 中应只有一张 Logo 占位图")
-    old = blips[0].get(qn("r:embed"))
+    blip = blips[0]
+    old = blip.get(qn("r:embed"))
     try:
-        rid, _ = part.get_or_add_image(str(path))
+        rid, image = part.get_or_add_image(str(path))
     except UnrecognizedImageError:
         raise ValidationError([f"Logo 图片格式无法识别：{path}"]) from None
-    blips[0].set(qn("r:embed"), rid)
+    blip.set(qn("r:embed"), rid)
     part.drop_rel(old)
+
+    # 模板占位图带有原 Logo 的微量裁剪，换成新图片后不再裁剪
+    src_rect = blip.getparent().find(qn("a:srcRect"))
+    if src_rect is not None:
+        src_rect.getparent().remove(src_rect)
+
+    inline = next(blip.iterancestors(qn("wp:inline")))
+    extent = inline.find(qn("wp:extent"))
+    box_w, box_h = int(extent.get("cx")), int(extent.get("cy"))
+    scale = min(box_w / image.px_width, box_h / image.px_height)
+    cx, cy = round(image.px_width * scale), round(image.px_height * scale)
+    for el in (extent, next(inline.iter(qn("a:ext")))):
+        el.set("cx", str(cx))
+        el.set("cy", str(cy))
+    if cy < box_h:
+        pf = Paragraph(next(inline.iterancestors(W_P)), None).paragraph_format
+        half = Emu((box_h - cy) // 2)
+        pf.space_before = Emu((pf.space_before or 0) + half)
+        pf.space_after = Emu((pf.space_after or 0) + half)
 
 
 _VML_NS = (

@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal as D
 
 import docx
+import docx.text.paragraph
 import pytest
 from docx.oxml.ns import qn
 
@@ -63,11 +64,12 @@ def _project(**kwargs):
 
 
 def _project_17():
-    """在样例后加一个 1500㎡ 的房间（6 点），共 17 点。"""
+    """在样例后加一个 1500㎡ 的房间（手动设置 6 点），共 17 点。"""
     project = _project()
-    room = Room("房间D", D("1500"))
+    room = Room("房间D", D("1500"), points_override=6)
     room.readings = {k: (v * 2)[:6] for k, v in project.rooms[0].readings.items()}
     project.rooms.append(room)
+    project.sampling_bands = ["lt50", "50-100", "500-1000", "ge1000"]
     return project
 
 
@@ -257,36 +259,54 @@ def test_building_class(building_class, label, limits):
 # ---------------------------------------------------------------- 抽样数量
 
 
-def test_sampling_summary_default_lists_present_bands():
+def test_sampling_summary_selected_bands():
     project = make_project()
-    bands = sampling_summary(project.rooms)
+    bands = sampling_summary(project.rooms, ["lt50", "50-100", "500-1000"])
     assert [(b.label, b.rooms, b.points_per_room, b.points) for b in bands] == [
         ("＜50㎡", 1, (1,), 1),
+        ("50～100㎡", 0, (), 0),
         ("500～1000㎡", 2, (5,), 10),
     ]
-    assert len(sampling_summary(project.rooms, all_bands=True)) == 5
+
+
+def test_sampling_summary_default_bands():
+    rooms = [Room("甲", D("30")), Room("乙", D("200"))]
+    assert [(b.label, b.rooms) for b in sampling_summary(rooms)] == [("＜50㎡", 1), ("50～100㎡", 0), ("100～500㎡", 1)]
+
+
+def test_sampling_summary_unselected_band_with_rooms():
+    with pytest.raises(ValueError, match="未勾选面积档：500～1000㎡（房间“房间A”“房间C”）"):
+        sampling_summary(make_project().rooms)  # 默认三档不含 500～1000㎡
 
 
 def test_sampling_summary_large_rooms():
-    rooms = [Room("甲", D("1500")), Room("乙", D("2600")), Room("丙", D("1200"))]
-    (band,) = sampling_summary(rooms)
-    assert (band.label, band.rooms, band.points_per_room, band.points) == ("≥1000㎡", 3, (6, 7), 19)
+    rooms = [Room("甲", D("1500"), points_override=6), Room("乙", D("2600"), points_override=7)]
+    (band,) = sampling_summary(rooms, ["ge1000"])
+    assert (band.label, band.rooms, band.points_per_room, band.points) == ("≥1000㎡", 2, (6, 7), 13)
 
 
-def test_sampling_table(doc_11):
+def test_sampling_table_matches_original_report(doc_11):
     rows = [_cell_texts(tr) for tr in _rows(_table(doc_11, "抽样数量"))]
-    assert rows[1] == ["建筑面积", "＜50㎡", "500～1000㎡"]
-    assert rows[2] == ["抽检自然间数", "1", "2"]
-    assert rows[3] == ["设置点数", "1", "5"]
-    assert rows[4] == ["小计点数", "1", "10"]
+    assert rows[1] == ["建筑面积", "＜50㎡", "50～100㎡", "500～1000㎡"]
+    assert rows[2] == ["抽检自然间数", "1", "/", "2"]
+    assert rows[3] == ["设置点数", "1", "/", "5"]
+    assert rows[4] == ["小计点数", "1", "/", "10"]
     assert rows[6] == ["总点数", "12（含1个室外）"]
 
 
 def test_sampling_table_17_points():
     rows = [_cell_texts(tr) for tr in _rows(_table(_build(_project_17()).document, "抽样数量"))]
-    assert rows[1] == ["建筑面积", "＜50㎡", "500～1000㎡", "≥1000㎡"]
-    assert rows[3] == ["设置点数", "1", "5", "6"]
+    assert rows[1] == ["建筑面积", "＜50㎡", "50～100㎡", "500～1000㎡", "≥1000㎡"]
+    assert rows[3] == ["设置点数", "1", "/", "5", "6"]
     assert rows[6] == ["总点数", "18（含1个室外）"]
+
+
+def test_unselected_band_is_a_report_error():
+    project = _project()
+    project.sampling_bands = ["lt50", "50-100", "100-500"]
+    with pytest.raises(ValidationError) as e:
+        _build(project)
+    assert e.value.errors == ["抽样数量表未勾选面积档：500～1000㎡（房间“房间A”“房间C”）"]
 
 
 # ---------------------------------------------------------------- 封面工程名称
@@ -395,19 +415,45 @@ def _image_blobs(part):
     return [part.related_parts[b.get(qn("r:embed"))].blob for b in blips]
 
 
+def _logo_frames(part):
+    """[(cx, cy, 段前, 段后)]，单位 EMU。"""
+    frames = []
+    for inline in part.element.iter(qn("wp:inline")):
+        extent = inline.find(qn("wp:extent"))
+        pf = docx.text.paragraph.Paragraph(next(inline.iterancestors(qn("w:p"))), None).paragraph_format
+        frames.append((int(extent.get("cx")), int(extent.get("cy")), pf.space_before or 0, pf.space_after or 0))
+    return frames
+
+
 def test_logos_replaced(tmp_path):
-    cover = fake_png(tmp_path / "cover.png", rgb=(0, 0, 255))
-    header = fake_png(tmp_path / "header.png", rgb=(255, 0, 0))
+    template = docx.Document(str(report.TEMPLATE))
+    (cover_w, cover_h, _, _), = _logo_frames(template.part)
+    (header_w, header_h, _, _), = _logo_frames(template.sections[0].header.part)
+    # 与模板图片框同比例的 Logo：铺满原框，不加段前段后
+    cover = fake_png(tmp_path / "cover.png", width=round(cover_w / 36000), height=round(cover_h / 36000), rgb=(0, 0, 255))
+    header = fake_png(tmp_path / "header.png", width=round(header_w / 36000), height=round(header_h / 36000), rgb=(255, 0, 0))
     settings = make_settings(cover_logo="cover.png", header_logo=str(header))  # 相对路径相对于 data 目录
     output = _build(_project(), settings, data_root=tmp_path)
     doc = output.document
     assert output.notices == []
     assert _image_blobs(doc.part) == [cover.read_bytes()]
     assert _image_blobs(doc.sections[0].header.part) == [header.read_bytes()]
-    # 图片框尺寸沿用模板
+    (w, h, before, after), = _logo_frames(doc.part)
+    assert abs(w - cover_w) <= cover_w * 0.01 and abs(h - cover_h) <= cover_h * 0.01
+    assert not list(doc.part.element.iter(qn("a:srcRect")))  # 不沿用占位图的裁剪
+
+
+@pytest.mark.parametrize("width, height", [(100, 100), (1000, 10)])  # 比原框窄（方形）、比原框扁
+def test_logo_keeps_ratio_within_frame(tmp_path, width, height):
     template = docx.Document(str(report.TEMPLATE))
-    extent = lambda d: [(e.get("cx"), e.get("cy")) for e in d.element.body.iter(qn("wp:extent"))]
-    assert extent(doc) == extent(template)
+    (box_w, box_h, _, _), = _logo_frames(template.part)
+    fake_png(tmp_path / "cover.png", width=width, height=height)
+    doc = _build(_project(), make_settings(cover_logo="cover.png"), data_root=tmp_path).document
+    (w, h, before, after), = _logo_frames(doc.part)
+    assert w <= box_w and h <= box_h  # 不超过原框
+    assert max(w / box_w, h / box_h) == pytest.approx(1, abs=1e-3)  # 一边贴满原框
+    assert w / h == pytest.approx(width / height, rel=1e-3)  # 原比例
+    assert h + before + after == pytest.approx(box_h, abs=635 * 2)  # 原框高度不变（段距按缇保存，误差不到 2 缇），下面的内容不挪位
 
 
 def test_missing_logo_file_is_an_error(tmp_path):

@@ -78,6 +78,7 @@ def make_project(**kwargs) -> IndoorAirProject:
         params=params,
         blank_outdoor=blank_outdoor,
         chromatograms={"btex": Chromatogram("PT-B-0", "PT-B-W"), "tvoc": Chromatogram("PT-T-0", "PT-T-W")},
+        sampling_bands=["lt50", "50-100", "500-1000"],  # 与原报告相同的三档
         **kwargs,
     )
     project.environment.temp_c = s.TEMP_C
