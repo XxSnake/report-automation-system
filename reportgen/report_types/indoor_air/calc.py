@@ -11,6 +11,10 @@ from decimal import Decimal
 
 from reportgen.common.rounding import to_decimal
 
+from .models import IndoorAirProject, check
+from .sampling import SamplePoint
+from .standards import POLLUTANTS, Method, Pollutant
+
 T0 = Decimal(273)  # 标准状态温度，K
 P0 = Decimal("101.3")  # 标准状态大气压，kPa
 
@@ -147,3 +151,65 @@ def room_values(point_values: list[Decimal], room_of_point: list[int], room_coun
     for value, room_index in zip(point_values, room_of_point):
         grouped[room_index].append(value)
     return [mean(values) for values in grouped]
+
+
+# ---------------------------------------------------------------- 从录入数据计算全部结果
+
+
+@dataclass(frozen=True)
+class PollutantResult:
+    pollutant: Pollutant
+    detail: SpectroResult | GCResult | None  # 中间值（原始记录表用）；氡没有中间值，为 None
+    point_values: list[Decimal]  # 各测点报告取值
+    room_values: list[Decimal]  # 各房间取值（多点取平均）
+    outdoor_value: Decimal | None  # 报告“室外”行取值；氡为 None（填“/”）
+
+
+@dataclass(frozen=True)
+class ProjectResult:
+    points: list[SamplePoint]
+    pollutants: dict[str, PollutantResult]  # 键为检测项目 key，按报告列顺序
+
+
+def calculate(project: IndoorAirProject) -> ProjectResult:
+    """录入数据 → 全部计算结果（全精度，未修约）。录入数据不完整时抛出 models.ValidationError。"""
+    check(project)
+    env = project.environment
+    points = project.sample_points()
+    room_of_point = [p.room_index for p in points]
+    results: dict[str, PollutantResult] = {}
+    for pollutant in POLLUTANTS:
+        params = project.params[pollutant.key]
+        readings = project.readings[pollutant.key]
+        detail: SpectroResult | GCResult | None
+        if pollutant.method is Method.RADON:
+            detail, values, outdoor = None, calc_radon(readings.values), None
+        elif pollutant.method is Method.SPECTRO:
+            detail = calc_spectro(
+                SpectroInput(
+                    factor=params.factor,
+                    blank_abs=readings.blank_abs,
+                    outdoor_abs=readings.outdoor_abs,
+                    sample_abs=readings.sample_abs,
+                    volume_l=params.volume_l,
+                    temp_c=env.temp_c,
+                    pressure_kpa=env.pressure_kpa,
+                )
+            )
+            values, outdoor = [p.actual for p in detail.points], detail.outdoor_conc
+        else:
+            detail = calc_gc(
+                GCInput(
+                    blank_reported=readings.blank,
+                    outdoor_reported=readings.outdoor,
+                    sample_reported=readings.samples,
+                    temp_c=env.temp_c,
+                    pressure_kpa=env.pressure_kpa,
+                    volume_l=params.volume_l,
+                    nominal_volume_l=params.nominal_volume_l,
+                )
+            )
+            values, outdoor = [p.final for p in detail.points], detail.outdoor_std_conc
+        rooms = room_values(values, room_of_point, len(project.rooms))
+        results[pollutant.key] = PollutantResult(pollutant, detail, values, rooms, outdoor)
+    return ProjectResult(points, results)
