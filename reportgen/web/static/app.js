@@ -449,9 +449,39 @@ function initData() {
   if (firstError) firstError.focus();
 }
 
+// ---------------------------------------------------------------- 退出系统
+
+function initExit() {
+  const button = document.getElementById("exit-app");
+  if (!button) return;
+  button.addEventListener("click", async () => {
+    const message = dirty
+      ? "本页有未保存的修改，退出后会丢失。确定退出系统吗？"
+      : "确定退出系统吗？\n已保存的数据不受影响。再次使用时，双击桌面上的“检测报告系统”。";
+    if (!confirm(message)) return;
+    try {
+      const r = await fetch("/api/shutdown", { method: "POST" });
+      const data = await r.json();
+      if (!data.ok) {
+        alert(data.message || "无法从页面退出");
+        return;
+      }
+    } catch (err) {
+      // 服务已经停止时请求可能失败，照样显示已退出
+    }
+    dirty = false;
+    document.title = "已退出 · 检测报告自动生成系统";
+    document.body.innerHTML =
+      '<div class="exited"><h1>系统已退出</h1>' +
+      "<p>可以关闭这个浏览器页面了。</p>" +
+      "<p>再次使用时，双击桌面上的“检测报告系统”。</p></div>";
+  });
+}
+
 // ---------------------------------------------------------------- 启动
 
 initNumberInputs();
 initTrackedForms();
 initConfirmForms();
 initFlash();
+initExit();
