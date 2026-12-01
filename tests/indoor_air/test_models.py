@@ -10,10 +10,12 @@ from reportgen.common.settings import Settings, load_settings, save_settings
 from reportgen.report_types.indoor_air import calc
 from reportgen.report_types.indoor_air.models import (
     Chromatogram,
+    GCBlankOutdoor,
     GCParams,
     IndoorAirProject,
     Instrument,
     Participants,
+    SpectroBlankOutdoor,
     ValidationError,
     default_params,
     from_dict,
@@ -312,3 +314,20 @@ def test_sampling_bands_default_and_validation():
     assert doc["sampling_bands"] == ["lt50", "50-100", "500-1000"]
     del doc["sampling_bands"]  # 旧文件没有这一项时用默认值
     assert from_dict(doc).sampling_bands == ["lt50", "50-100", "100-500"]
+
+
+def test_partially_entered_readings_saved_and_reported():
+    """界面上可以只录入一部分就保存：未录入的测点、空白或室外读数为 None，校验逐项提示。"""
+    project = make_project()
+    project.rooms[0].readings["radon"][1] = None
+    project.blank_outdoor["benzene"] = GCBlankOutdoor(D("0.008"), None)
+    project.blank_outdoor["ammonia"] = SpectroBlankOutdoor(None, D("0.022"))
+    loaded = from_dict(to_dict(project))
+    assert loaded.rooms[0].readings["radon"][1] is None
+    assert loaded.blank_outdoor["benzene"].outdoor is None
+    errors = validate(loaded)
+    assert "氡：房间“房间A”有 1 个测点读数未录入" in errors
+    assert "苯：未录入室外样品读数" in errors
+    assert "氨：未录入空白样品读数" in errors
+    with pytest.raises(ValidationError):
+        calc.calculate(loaded)

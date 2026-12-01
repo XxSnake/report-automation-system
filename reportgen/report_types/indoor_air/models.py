@@ -162,18 +162,26 @@ def set_default_params(settings: Settings, params: dict[str, Params]) -> None:
 
 @dataclass
 class SpectroBlankOutdoor:
-    """甲醛、氨：空白、室外样品吸光度。"""
+    """甲醛、氨：空白、室外样品吸光度。只录入了其中一个时，另一个为 None（项目可保存，校验不通过）。"""
 
-    blank_abs: Decimal  # 空白吸光度 Ak
-    outdoor_abs: Decimal  # 室外吸光度 Aw
+    blank_abs: Decimal | None  # 空白吸光度 Ak
+    outdoor_abs: Decimal | None  # 室外吸光度 Aw
+
+    @property
+    def values(self) -> tuple[Decimal | None, Decimal | None]:
+        return self.blank_abs, self.outdoor_abs
 
 
 @dataclass
 class GCBlankOutdoor:
-    """苯系物、TVOC：空白、室外样品的色谱工作站"报告含量"（mg/m³）。"""
+    """苯系物、TVOC：空白、室外样品的色谱工作站"报告含量"（mg/m³）。未录入的为 None。"""
 
-    blank: Decimal  # 空白
-    outdoor: Decimal  # 室外
+    blank: Decimal | None  # 空白
+    outdoor: Decimal | None  # 室外
+
+    @property
+    def values(self) -> tuple[Decimal | None, Decimal | None]:
+        return self.blank, self.outdoor
 
 
 BlankOutdoor = SpectroBlankOutdoor | GCBlankOutdoor
@@ -230,7 +238,7 @@ class IndoorAirProject:
         """某色谱检测项目所在谱图的编号（苯、甲苯、二甲苯共用一张）。"""
         return self.chromatograms.get(CHROMATOGRAM_GROUPS[key], Chromatogram())
 
-    def point_readings(self, key: str) -> list[Decimal]:
+    def point_readings(self, key: str) -> list[Decimal | None]:
         """某检测项目全部测点的读数，按房间顺序、房间内测点顺序排列（与 sample_points 对应）。"""
         return [v for room in self.rooms for v in room.readings.get(key, [])]
 
@@ -301,8 +309,14 @@ def validate(project: IndoorAirProject) -> list[str]:
         elif isinstance(params, (SpectroParams, GCParams)) and params.volume_l <= 0:
             errors.append(f"{p.name}：采样体积必须大于 0")
 
-        if p.method is not Method.RADON and p.key not in project.blank_outdoor:
-            errors.append(f"{p.name}：未录入空白、室外样品读数")
+        if p.method is not Method.RADON:
+            bo = project.blank_outdoor.get(p.key)
+            if bo is None:
+                errors.append(f"{p.name}：未录入空白、室外样品读数")
+            else:
+                for label, value in zip(("空白", "室外"), bo.values):
+                    if value is None:
+                        errors.append(f"{p.name}：未录入{label}样品读数")
 
         if project.rooms and not any(p.key in room.readings for room in project.rooms):
             errors.append(f"{p.name}：未录入测点读数")
@@ -316,6 +330,9 @@ def validate(project: IndoorAirProject) -> list[str]:
                     f"{p.name}：房间“{room.name}”录入了 {len(values)} 个测点读数，"
                     f"但该房间布点为 {expected} 个测点，请核对"
                 )
+            if values is not None and None in values:
+                # 界面上可以只录入一部分就保存（indoor-air.md §8），空着的测点为 None
+                errors.append(f"{p.name}：房间“{room.name}”有 {values.count(None)} 个测点读数未录入")
     return errors
 
 

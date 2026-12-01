@@ -100,6 +100,27 @@ def set_report_instruments(settings: Settings, **serials: str) -> None:
     settings.section(REPORT_TYPE).setdefault("report_instruments", {}).update(serials)
 
 
+def report_problems(
+    project: IndoorAirProject, settings: Settings, data_root: Path | str = DEFAULT_DATA_DIR
+) -> tuple[list[str], list[str]]:
+    """输出报告前的检查（不生成文档）：(错误, 提示)。
+
+    错误为输出报告必需而缺少的公司信息、项目信息、仪器编号，Logo 文件不存在等（与 `build_report` 报的相同）；
+    提示为 Logo 未配置等不影响输出的问题。录入数据本身的校验见 `models.validate`。界面的"预览与导出"页用。
+    """
+    errors: list[str] = []
+    notices: list[str] = []
+    try:
+        _placeholders(project, settings)
+    except ValidationError as e:
+        errors += e.errors
+    try:
+        notices += _logos(settings, data_root)[1]
+    except ValidationError as e:
+        errors += e.errors
+    return errors, notices
+
+
 def build_report(
     project: IndoorAirProject,
     result: ProjectResult,
