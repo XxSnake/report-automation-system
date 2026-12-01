@@ -16,20 +16,24 @@ def piles(rows):
 
 
 def test_sample_statistics():
-    """样例：6 根，Ⅰ类 5 根 83.33%，Ⅱ类 1 根 16.67%；施工 30 根，抽检比例 20.00%。"""
+    """样例：6 根，Ⅰ类 5 根 83.33%，Ⅱ类 1 根 16.67%；施工 30 根，抽检比例 20%（整数不写小数）。"""
     stats = calc.statistics(piles(sample_rows()), 30)
     assert stats.tested == 6 and stats.total == 30
     assert [(c.category.value, c.count, calc.percent_text(c.percent)) for c in stats.categories] == [
         ("Ⅰ", 5, "83.33%"), ("Ⅱ", 1, "16.67%"),
     ]
-    assert calc.percent_text(stats.ratio) == "20.00%"
+    assert calc.percent_text(stats.ratio) == "20%"
     assert not stats.has_severe
 
 
 @pytest.mark.parametrize("count, base, text", [
-    (1, 1, "100.00%"),  # 整数也写两位小数（待用户确认）
+    (1, 1, "100%"),  # 修约后是整数的不写小数（用户 2026-12-01 确定）
+    (1, 2, "50%"),
     (2, 3, "66.67%"),
-    (1, 8, "12.50%"),
+    (1, 10, "10%"),
+    (1, 20, "5%"),
+    (199999, 200000, "100%"),  # 99.9995 修约为 100.00，写“100%”
+    (1, 8, "12.50%"),  # 不是整数的保留两位小数，末尾 0 不去掉
     (1, 32, "3.12%"),  # 3.125 → 五成双，修约为 3.12（GB/T 8170），不是四舍五入的 3.13
     (3, 32, "9.38%"),  # 9.375 → 9.38
     (1, 7, "14.29%"),
@@ -98,7 +102,7 @@ def test_paragraphs_sample():
     )
     assert p.conclusion_summary == (
         "依据《建筑基桩检测技术规范》（JGJ 106-2014）对示例工程6根工程桩进行了桩身完整性检测（低应变法），"
-        "该项目工程桩共施工30根，抽检比例为20.00%。其中Ⅰ类桩5根，占抽检比例83.33%，Ⅱ类桩1根，占抽检比例16.67%。"
+        "该项目工程桩共施工30根，抽检比例为20%。其中Ⅰ类桩5根，占抽检比例83.33%，Ⅱ类桩1根，占抽检比例16.67%。"
     )
     assert p.conclusion_final == (
         "本次低应变试验共检测6根工程桩，其中Ⅰ类桩5根，占所测桩数的83.33%，Ⅱ类桩1根，占所测桩数的16.67%。"
@@ -109,8 +113,8 @@ def test_single_category_and_two_pile_types():
     rows = [Row(f"A{i}") for i in range(1, 7)]
     p = make_paragraphs(rows, total=6, pile_types=["旋挖钻孔灌注桩", "人工挖孔灌注桩"],
                         dates=[date(2026, 10, 13), date(2026, 10, 14)])
-    assert p.conclusion_final == "本次低应变试验共检测6根工程桩，其中Ⅰ类桩6根，占所测桩数的100.00%。"
-    assert "抽检比例为100.00%" in p.conclusion_summary
+    assert p.conclusion_final == "本次低应变试验共检测6根工程桩，其中Ⅰ类桩6根，占所测桩数的100%。"
+    assert "抽检比例为100%" in p.conclusion_summary
     assert "桩型为旋挖钻孔灌注桩、人工挖孔灌注桩，" in p.overview_piles
     assert "于2026年10月13日至14日对示例工程" in p.overview_commission
 
@@ -120,8 +124,8 @@ def test_supplement_only_with_class_iii_or_iv():
     extra = "建议对A2桩采用钻芯法验证。"
     severe = [Row("A1"), Row("A2", category="Ⅳ", integrity="桩身存在严重缺陷")]
     p = make_paragraphs(severe, supplement=extra)
-    assert p.conclusion_summary.endswith("Ⅳ类桩1根，占抽检比例50.00%。" + extra)
-    assert p.conclusion_final.endswith("Ⅳ类桩1根，占所测桩数的50.00%。" + extra)
+    assert p.conclusion_summary.endswith("Ⅳ类桩1根，占抽检比例50%。" + extra)
+    assert p.conclusion_final.endswith("Ⅳ类桩1根，占所测桩数的50%。" + extra)
     p = make_paragraphs(supplement=extra)  # 样例只有Ⅰ、Ⅱ类
     assert extra not in p.conclusion_summary and extra not in p.conclusion_final
 

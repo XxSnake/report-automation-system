@@ -112,7 +112,7 @@ def test_upload_enter_export(client, dirs, tmp_path):
 
     html = client.get(f"/pile-low-strain/{project_id}/preview").text
     assert "录入完整，可以导出" in html
-    assert "83.33%" in html and "抽检比例 20.00%" in html
+    assert "83.33%" in html and "抽检比例 20%" in html
     assert "示例设计单位一、示例设计单位二设计；/监理" in html
 
     r = client.get(f"/pile-low-strain/{project_id}/export/report")

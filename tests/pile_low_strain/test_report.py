@@ -4,7 +4,7 @@ import docx
 import pytest
 from docx.oxml.ns import qn
 
-from reportgen.common.docx_report import STATEMENT_1_NEW, STATEMENT_6_OLD
+from reportgen.common.docx_report import STATEMENT_1_NEW
 from reportgen.report_types.pile_low_strain import models, report
 from reportgen.report_types.pile_low_strain.models import ValidationError
 
@@ -139,10 +139,14 @@ def test_layout_fixes(tmp_path):
     texts = body_texts(doc)
     text = "".join(texts)
     i = texts.index("声明")
+    # 第 1、4 条与室内空气相同；第 6 条为用户 2026-12-01 提供的写法
+    assert texts[i + 1] == "1.本检验检测报告无我公司“检测机构资质专用章”、“检测专用章”及“骑缝章”无效；"
     assert texts[i + 1] == "1.本检验检测报告无我公司" + STATEMENT_1_NEW
     assert texts[i + 4] == "4.未经本公司书面批准，不得部分复制检验检测报告（完整复制除外）；"
-    assert texts[i + 6] == "6." + STATEMENT_6_OLD  # 第 6 条等用户提供，暂保留原文（report.STATEMENT_6 为 None）
-    assert report.STATEMENT_6 is None
+    assert texts[i + 6] == (
+        "6.委托方应对其提供的工程技术资料的真实性、准确性负责，本公司对检测数据及检测结果的真实性、准确性负责，"
+        "检测结果仅适用于本次实际受检对象及所检项目。"
+    )
     assert "JGJ106" not in text and "－2014" not in text and "(JGJ" not in text
     assert "《建筑基桩检测技术规范》JGJ 106-2014" in texts
     assert "1、《建筑基桩检测技术规范》（JGJ 106-2014）；" in texts
@@ -229,7 +233,7 @@ def test_missing_information_is_reported(tmp_path):
     with pytest.raises(ValidationError) as e:
         build(tmp_path, project, settings)
     assert e.value.errors == [
-        "项目信息未填写联系电话", "项目信息未填写报告日期",
+        "项目信息未填写报告日期",
         "本机设置未填写低应变检测仪器型号", "本机设置未填写低应变检测仪器设备编号",
     ]
     errors, _ = report.report_problems(project, models.load_inputs(project, tmp_path), settings, tmp_path)
@@ -240,6 +244,21 @@ def test_mismatched_counts_block_report(tmp_path):
     project = make_project(tmp_path, labels=["JZ1"])
     with pytest.raises(ValidationError, match="数量不一致"):
         build(tmp_path, project)
+
+
+def test_client_phone_optional(tmp_path):
+    """联系电话可以不填，报告中填“/”（用户 2026-12-01 确定）。"""
+    doc = build(tmp_path, make_project(tmp_path, client_phone="")).document
+    table = next(t for t in doc.tables if t.rows[0].cells[0].text.strip() == "工程名称")
+    row = next(r for r in table.rows if r.cells[0].text.strip() == "联系电话")
+    assert row.cells[1].text.strip() == "/"
+
+
+def test_cover_not_counted(tmp_path):
+    """封面不计页数：封面单独一节，正文从第 1 页编起（与室内空气相同）。"""
+    doc = build(tmp_path).document
+    assert len(doc.sections) == 2
+    assert doc.sections[-1]._sectPr.find(qn("w:pgNumType")).get(qn("w:start")) == "1"
 
 
 def test_multi_day_dates_in_report(tmp_path):

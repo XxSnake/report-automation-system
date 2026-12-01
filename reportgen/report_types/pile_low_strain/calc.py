@@ -3,7 +3,7 @@
 纯函数，不读写文件（design.md §7）。输入为汇总表读出的各桩数据和项目录入的信息，
 输出统计结果和报告中各段落的文字；`report.py` 只把这些文字填进模板。
 
-- 百分比 = 根数 ÷ 基数 × 100，按 GB/T 8170 修约到 2 位小数（用户 2026-12-01 确定），整数也写两位（“100.00%”）；
+- 百分比 = 根数 ÷ 基数 × 100，按 GB/T 8170 修约到 2 位小数（用户 2026-12-01 确定）；修约后是整数的不写小数（“100%”）；
 - 只列出实际出现的类别，按Ⅰ→Ⅳ的顺序；修约后各类别之和可能不是 100%，不调整；
 - 计算全程 Decimal，修约只在输出文字时进行（`round_to`）。
 """
@@ -47,8 +47,12 @@ def percent(count: int, base: int) -> Decimal:
 
 
 def percent_text(value: Decimal) -> str:
-    """“83.33%”：GB/T 8170 修约到 2 位小数，保留末尾 0。"""
-    return f"{round_to(value, PERCENT_DECIMALS)}%"
+    """“83.33%”“12.50%”：GB/T 8170 修约到 2 位小数，保留末尾 0；修约后是整数的不写小数，如“100%”“20%”
+    （用户 2026-12-01 确定）。"""
+    rounded = round_to(value, PERCENT_DECIMALS)
+    if rounded == rounded.to_integral_value():
+        return f"{rounded.to_integral_value()}%"
+    return f"{rounded}%"
 
 
 def statistics(piles: list[PileRecord], total: int) -> Statistics:

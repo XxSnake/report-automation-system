@@ -43,10 +43,11 @@ COVER = CoverLayout(label_start=1400, line_end=8400)
 _COVER_TEMPLATE_LINES = 3  # 模板中三栏各 1 行；行数变化时增减封面下方的空段落，封面总高度不变
 _COVER_BLANKS_PER_LINE = 2
 
-# 声明第 6 条：本报告类型的写法由用户另行提供（pile-low-strain.md §9 待确认）。
-# 提供前为 None，保留模板原文“本公司不负责抽样，检验检测结果仅适用于委托单位提供的样品。”；
-# 拿到后把文字填在这里即可（只改这一处）。
-STATEMENT_6: str | None = None
+# 声明第 6 条（用户 2026-12-01 提供）。第 1、4 条与室内空气相同（docx_report.fix_statement）
+STATEMENT_6 = (
+    "委托方应对其提供的工程技术资料的真实性、准确性负责，本公司对检测数据及检测结果的真实性、准确性负责，"
+    "检测结果仅适用于本次实际受检对象及所检项目。"
+)
 
 FIGURES_PER_PAGE = 5  # 附图每页 5 张，沿用仪器软件导出文件的版式
 
@@ -174,7 +175,6 @@ def _info_errors(project: PileProject, settings: Settings) -> list[str]:
         ("工程名称", info.project_name),
         ("工程地址", info.project_address),
         ("委托单位", info.client),
-        ("联系电话", info.client_phone),
     ):
         if not value.strip():
             errors.append(f"项目信息未填写{label}")
@@ -230,7 +230,7 @@ def _placeholders(project: PileProject, inputs: Inputs, settings: Settings) -> d
         "project_name": info.project_name,
         "project_address": info.project_address,
         "client": info.client,
-        "client_phone": info.client_phone,
+        "client_phone": info.client_phone.strip() or "/",  # 联系电话可以不填，留空填“/”（用户 2026-12-01 确定）
         "inspectors": "、".join(n.strip() for n in info.inspectors if n.strip()),
         "test_date": calc.date_header_text(detection_dates(project, inputs)),
         "report_date": fmt_date(info.report_date),

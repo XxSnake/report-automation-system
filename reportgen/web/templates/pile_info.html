@@ -12,7 +12,7 @@
       {{ input("project_name", "工程名称", values, errors, wide=True, hint="" if values.get("project_name") else "上传结果汇总表时，用表中的“工程名称”预填") }}
       {{ input("project_address", "工程地址", values, errors, wide=True) }}
       {{ input("client", "委托单位", values, errors, wide=True) }}
-      {{ input("client_phone", "联系电话", values, errors) }}
+      {{ input("client_phone", "联系电话", values, errors, hint="可以不填，报告中填“/”") }}
     </fieldset>
 
     <fieldset class="card">
