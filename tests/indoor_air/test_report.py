@@ -393,7 +393,7 @@ def test_cover_page_has_no_header_line():
 def test_simulated_project(tmp_path):
     project = _project(simulated=True)
     output = report.write_report(project, calc.calculate(project), make_settings(), tmp_path)
-    assert output.path.name == "MN-SN2026-001_检验检测报告.docx"
+    assert output.path.name == "MN-SN2026-001.docx"  # 文件名就是报告编号
     doc = docx.Document(str(output.path))
     text = _all_parts_text(doc)
     assert "报告编号：MN-SN2026-001" in text

@@ -272,6 +272,21 @@ def test_multi_day_dates_in_report(tmp_path):
 def test_write_report(tmp_path):
     project = make_project(tmp_path)
     out = report.write_report(project, models.load_inputs(project, tmp_path), make_settings(), tmp_path / "output", tmp_path)
-    assert out.path.name == "XX-DJJC-2026-001_检验检测报告.docx"
+    assert out.path.name == "XX-DJJC-2026-001.docx"
     reopened = docx.Document(str(out.path))
     assert len(list(reopened.element.body.iter(qn("a:blip")))) >= 6
+
+
+def test_equipment_table_and_spaced_numerals(tmp_path):
+    """六、检测设备表“主机”改为“基桩低应变检测仪”；首页检测结论中罗马数字前后各一个空格（用户 2026-12-01 要求）。"""
+    doc = build(tmp_path).document
+    table = next(t for t in doc.tables if t.rows[0].cells[0].text.strip() == "检测设备")
+    assert [c.text.strip() for c in table.rows[1].cells] == ["基桩低应变检测仪", "RSM-PRT(T)", "SB-001", "/"]
+    assert "主机" not in all_text(doc)
+    grid = [int(g.get(qn("w:w"))) for g in table._tbl.find(qn("w:tblGrid"))]
+    assert grid == [2400, 2235, 2370, 2505]  # 第一列放得下 8 个字，总宽不变
+    assert all(int(tc.find(f"{qn('w:tcPr')}/{qn('w:tcW')}").get(qn("w:w"))) == 2400
+               for tc in (row.cells[0]._tc for row in table.rows))
+    texts = body_texts(doc)
+    assert any("其中 Ⅰ 类桩5根，占抽检比例83.33%， Ⅱ 类桩1根，占抽检比例16.67%。" in t for t in texts)
+    assert "本次低应变试验共检测6根工程桩，其中Ⅰ类桩5根，占所测桩数的83.33%，Ⅱ类桩1根，占所测桩数的16.67%。" in texts

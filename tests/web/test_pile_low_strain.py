@@ -117,11 +117,11 @@ def test_upload_enter_export(client, dirs, tmp_path):
 
     r = client.get(f"/pile-low-strain/{project_id}/export/report")
     assert r.status_code == 200
-    assert "XX-DJJC-2026-001_" in r.headers["content-disposition"] or "XX-DJJC-2026-001" in r.headers["content-disposition"]
+    assert 'filename="XX-DJJC-2026-001.docx"' in r.headers["content-disposition"]  # 文件名就是报告编号
     doc = docx.Document(io.BytesIO(r.content))
     text = "".join(t.text or "" for t in doc.element.body.iter(qn("w:t")))
     assert "{{" not in text and "示例检测有限公司检测鉴定中心于2026年10月13日" in text
-    assert (dirs[1] / "XX-DJJC-2026-001_检验检测报告.docx").exists()
+    assert (dirs[1] / "XX-DJJC-2026-001.docx").exists()
 
     # 首页：两种报告类型的项目一起列出，有“报告类型”一列
     indoor = client.post("/new", data={"report_type": "indoor_air"}).headers["location"]

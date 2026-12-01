@@ -59,8 +59,9 @@ RESULT_COLUMNS = ("序号", "桩号", "测试日期", "桩长(m)", "桩径(mm)",
 
 
 def report_filename(project: PileProject) -> str:
+    """输出文件名：就是报告编号，如 XX-DJJC-2026-001.docx（用户 2026-12-01 要求）。没填报告编号时用项目编号。"""
     stem = project.info.report_no or project.id
-    return wr.safe_filename(stem) + "_检验检测报告.docx"
+    return wr.safe_filename(stem) + ".docx"
 
 
 def report_problems(
@@ -298,6 +299,13 @@ def _fix_template(body: etree._Element) -> None:
     for tab in list(heading.iter(qn("w:tab"))):
         if tab.getparent().tag == W_R:
             tab.getparent().remove(tab)
+    # 六、检测设备表：“主机”改为“基桩低应变检测仪”（用户 2026-12-01 要求）
+    equipment = wr.table_starting_with(body, "检测设备")
+    host = [p for p in equipment.iter(W_P) if wr.text(p).strip() == "主机"]
+    if len(host) != 1:
+        raise RuntimeError("报告模板与预期不符：检测设备表中应有一格“主机”")
+    wr.replace_literal(host[0], "主机", "基桩低应变检测仪")
+    _widen_first_column(equipment, 2400)  # 8 个小四号字放一行；多出的宽度从最后一列“备注”（只有“/”）扣
     # 五、检测方法中的分类表、判定表，六、检测设备表：表格不跨页断开，与上方的小标题在同一页
     for prefix, title in (("桩身完整性类别", "4、桩身完整性分类"), ("类别", "5、桩身完整性判定"), ("检测设备", "低应变现场检测设备一览表")):
         _keep_together(wr.table_starting_with(body, prefix),
@@ -307,6 +315,22 @@ def _fix_template(body: etree._Element) -> None:
     Paragraph(title, None).paragraph_format.keep_with_next = True
     for p in wr.table_starting_with(body, "低应变反射波法检测结果汇总表").iter(W_P):
         Paragraph(p, None).paragraph_format.keep_with_next = True
+
+
+def _widen_first_column(tbl: etree._Element, width: int) -> None:
+    """第一列放宽到 width 缇，多出的宽度从最后一列扣，表格总宽不变（各行都没有合并单元格时）。"""
+    cols = tbl.find(qn("w:tblGrid")).findall(qn("w:gridCol"))
+    extra = width - int(cols[0].get(qn("w:w")))
+    if extra <= 0:
+        return
+    rows = [tr.findall(W_TC) for tr in tbl.findall(W_TR)]
+    if any(len(tcs) != len(cols) for tcs in rows):
+        raise RuntimeError("报告模板与预期不符：检测设备表有合并单元格")
+    for i, delta in ((0, extra), (-1, -extra)):
+        cols[i].set(qn("w:w"), str(int(cols[i].get(qn("w:w"))) + delta))
+        for tcs in rows:
+            tc_w = tcs[i].find(f"{qn('w:tcPr')}/{qn('w:tcW')}")
+            tc_w.set(qn("w:w"), str(int(tc_w.get(qn("w:w"))) + delta))
 
 
 def _keep_together(tbl: etree._Element, title: etree._Element) -> None:

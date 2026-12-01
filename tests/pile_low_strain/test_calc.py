@@ -102,7 +102,7 @@ def test_paragraphs_sample():
     )
     assert p.conclusion_summary == (
         "依据《建筑基桩检测技术规范》（JGJ 106-2014）对示例工程6根工程桩进行了桩身完整性检测（低应变法），"
-        "该项目工程桩共施工30根，抽检比例为20%。其中Ⅰ类桩5根，占抽检比例83.33%，Ⅱ类桩1根，占抽检比例16.67%。"
+        "该项目工程桩共施工30根，抽检比例为20%。其中 Ⅰ 类桩5根，占抽检比例83.33%， Ⅱ 类桩1根，占抽检比例16.67%。"
     )
     assert p.conclusion_final == (
         "本次低应变试验共检测6根工程桩，其中Ⅰ类桩5根，占所测桩数的83.33%，Ⅱ类桩1根，占所测桩数的16.67%。"
@@ -124,10 +124,21 @@ def test_supplement_only_with_class_iii_or_iv():
     extra = "建议对A2桩采用钻芯法验证。"
     severe = [Row("A1"), Row("A2", category="Ⅳ", integrity="桩身存在严重缺陷")]
     p = make_paragraphs(severe, supplement=extra)
-    assert p.conclusion_summary.endswith("Ⅳ类桩1根，占抽检比例50%。" + extra)
+    assert p.conclusion_summary.endswith(" Ⅳ 类桩1根，占抽检比例50%。" + extra)
     assert p.conclusion_final.endswith("Ⅳ类桩1根，占所测桩数的50%。" + extra)
     p = make_paragraphs(supplement=extra)  # 样例只有Ⅰ、Ⅱ类
     assert extra not in p.conclusion_summary and extra not in p.conclusion_final
+
+
+def test_summary_roman_numerals_spaced():
+    """首页检测结论：罗马数字前后各一个空格（字体中会挤在一起）；八、结论不加（用户 2026-12-01 要求）。"""
+    rows = [Row("A1"), Row("A2", category="Ⅱ", integrity="桩身有轻微缺陷"),
+            Row("A3", category="Ⅲ", integrity="桩身有明显缺陷"), Row("A4", category="Ⅳ", integrity="桩身存在严重缺陷")]
+    p = make_paragraphs(rows, total=4)
+    assert p.conclusion_summary.endswith(
+        "其中 Ⅰ 类桩1根，占抽检比例25%， Ⅱ 类桩1根，占抽检比例25%， Ⅲ 类桩1根，占抽检比例25%， Ⅳ 类桩1根，占抽检比例25%。"
+    )
+    assert "其中Ⅰ类桩1根，占所测桩数的25%，Ⅱ类桩1根" in p.conclusion_final
 
 
 def test_strength_percent_as_entered():
