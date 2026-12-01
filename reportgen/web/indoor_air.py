@@ -67,12 +67,16 @@ BUILDING_CLASSES = {"CLASS_I": BuildingClass.CLASS_I, "CLASS_II": BuildingClass.
 
 
 def load_project(request: Request, project_id: str) -> IndoorAirProject:
+    """读取项目，并用本机设置补上没填的仪器型号、编号（models.fill_from_settings），
+    这样仪器信息只需在设置页填一次；补上的值在下次保存项目时一并写入。"""
     try:
-        return store(request).load(project_id)
+        project = store(request).load(project_id)
     except FileNotFoundError:
         raise HTTPException(404, "找不到这个项目，可能已被删除") from None
     except ValueError as e:
         raise HTTPException(400, f"无法打开项目：{e}") from None
+    models.fill_from_settings(project, settings_of(request))
+    return project
 
 
 def page_of_error(message: str) -> str:
@@ -169,6 +173,7 @@ def project_list(request: Request):
         "projects.html",
         rows=[row for _, row in rows],
         deleted=request.query_params.get("deleted"),
+        setup_missing=report.setup_problems(settings_of(request), data_dir(request)),
     )
 
 
@@ -537,7 +542,6 @@ def params_values(params: dict[str, Params]) -> dict[str, str]:
             values[f"p-{key}-curve_date"] = fmt(p.curve_date)
         elif isinstance(p, GCParams):
             values[f"p-{key}-volume"] = fmt(p.volume_l)
-            values[f"p-{key}-nominal"] = fmt(p.nominal_volume_l)
             values[f"p-{key}-curve_date"] = fmt(p.curve_date)
             values[f"p-{key}-desorber_model"] = p.desorber.model
             values[f"p-{key}-desorber_serial"] = p.desorber.serial
@@ -562,7 +566,6 @@ def parse_params(f: FormReader) -> dict[str, Params]:
         else:
             params[p.key] = GCParams(
                 volume_l=f.decimal(f"{k}-volume", required=True, positive=True),
-                nominal_volume_l=f.decimal(f"{k}-nominal", required=True, positive=True),
                 curve_date=f.date(f"{k}-curve_date"),
                 instrument=instrument,
                 desorber=Instrument(f.text(f"{k}-desorber_model"), f.text(f"{k}-desorber_serial")),

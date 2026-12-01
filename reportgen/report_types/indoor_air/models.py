@@ -106,8 +106,6 @@ class GCParams:
     """苯、甲苯、二甲苯、TVOC（气相色谱法）的参数。"""
 
     volume_l: Decimal = Decimal(10)  # 实际采样体积 V
-    # 色谱工作站计算"报告含量"所用的名义体积（含义待确认，见 indoor-air.md §9）
-    nominal_volume_l: Decimal = Decimal(10)
     curve_date: date | None = None
     instrument: Instrument = field(default_factory=Instrument)  # 气相色谱仪
     desorber: Instrument = field(default_factory=Instrument)  # 全自动热解析仪
@@ -151,6 +149,38 @@ def default_params(settings: Settings | None = None) -> dict[str, Params]:
     return params
 
 
+def fill_from_settings(project: IndoorAirProject, settings: Settings) -> bool:
+    """项目中没填的仪器型号、编号（含热解析仪）和标准曲线日期，用本机设置的默认值补上（就地修改）。
+
+    仪器信息长期固定，只需在设置里填一次：设置之前建的项目、或新建后才补全设置的项目，
+    打开时自动补上，不用逐个项目重填。已经填写的值不覆盖（保留该项目当时的仪器）。返回是否有补充。
+    """
+    defaults = default_params(settings)
+    changed = False
+    for key, default in defaults.items():
+        params = project.params.get(key)
+        if params is None:
+            project.params[key] = default
+            changed = True
+            continue
+        pairs = [(params.instrument, default.instrument)]
+        if isinstance(params, GCParams) and isinstance(default, GCParams):
+            pairs.append((params.desorber, default.desorber))
+        for mine, theirs in pairs:
+            for attr in ("model", "serial"):
+                if not getattr(mine, attr).strip() and getattr(theirs, attr).strip():
+                    setattr(mine, attr, getattr(theirs, attr))
+                    changed = True
+        if (
+            isinstance(params, (SpectroParams, GCParams))
+            and params.curve_date is None
+            and getattr(default, "curve_date", None) is not None
+        ):
+            params.curve_date = default.curve_date
+            changed = True
+    return changed
+
+
 def set_default_params(settings: Settings, params: dict[str, Params]) -> None:
     """把参数保存为全局默认值（之后用 `save_settings` 写入文件）。已有项目不受影响。"""
     settings.section(REPORT_TYPE)["params"] = {key: _params_to_dict(v) for key, v in params.items()}
@@ -174,10 +204,10 @@ class SpectroBlankOutdoor:
 
 @dataclass
 class GCBlankOutdoor:
-    """苯系物、TVOC：空白、室外样品的色谱工作站"报告含量"（mg/m³）。未录入的为 None。"""
+    """苯系物、TVOC：空白、室外样品的组分量（μg，色谱工作站给出）。未录入的为 None。"""
 
-    blank: Decimal | None  # 空白
-    outdoor: Decimal | None  # 室外
+    blank: Decimal | None  # 空白（未采样管）组分量 m0
+    outdoor: Decimal | None  # 室外样品组分量 mw
 
     @property
     def values(self) -> tuple[Decimal | None, Decimal | None]:
@@ -381,7 +411,6 @@ def _params_to_dict(params: Params) -> dict:
     elif isinstance(params, GCParams):
         d |= {
             "volume_l": _dec(params.volume_l),
-            "nominal_volume_l": _dec(params.nominal_volume_l),
             "curve_date": _date(params.curve_date),
             "desorber": _instrument_to_dict(params.desorber),
         }
@@ -400,8 +429,7 @@ def _params_from_dict(pollutant: Pollutant, d: dict) -> Params:
             instrument=instrument,
         )
     return GCParams(
-        volume_l=_to_dec(d["volume_l"]),
-        nominal_volume_l=_to_dec(d["nominal_volume_l"]),
+        volume_l=_to_dec(d["volume_l"]),  # 旧设置文件中的 nominal_volume_l 已不再使用，忽略
         curve_date=_to_date(d.get("curve_date")),
         instrument=instrument,
         desorber=_instrument_from_dict(d.get("desorber", {})),
@@ -516,6 +544,29 @@ def _chromatograms_from_dict(d: dict) -> dict[str, Chromatogram]:
     return result
 
 
+def _migrate_v2_to_v3(d: dict) -> dict:
+    """版本 2 → 3：色谱读数由"报告含量"（mg/m³，按名义体积计）改为组分量（μg）。
+
+    组分量 = 报告含量 × 名义体积（mg/m³ 即 μg/L），然后去掉名义体积参数。计算结果不变。
+    """
+    gc_keys = [p.key for p in POLLUTANTS if p.method is Method.GC]
+    for key in gc_keys:
+        params = d.get("params", {}).get(key, {})
+        nominal = to_decimal(params.pop("nominal_volume_l", None) or "10")
+
+        def to_ug(value: Any) -> Any:
+            return None if value is None else str(to_decimal(value) * nominal)
+
+        bo = d.get("blank_outdoor", {}).get(key)
+        if bo:
+            bo["blank"], bo["outdoor"] = to_ug(bo.get("blank")), to_ug(bo.get("outdoor"))
+        for room in d.get("rooms", []):
+            values = room.get("readings", {}).get(key)
+            if values is not None:
+                room["readings"][key] = [to_ug(v) for v in values]
+    return d
+
+
 def project_store(root: Path | str = DEFAULT_DATA_DIR) -> ProjectStore[IndoorAirProject]:
     """室内空气检测项目的存储，默认存放在 data/ 目录。"""
-    return ProjectStore(REPORT_TYPE, to_dict, from_dict, root)
+    return ProjectStore(REPORT_TYPE, to_dict, from_dict, root, migrations={2: _migrate_v2_to_v3})

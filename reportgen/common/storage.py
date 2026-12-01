@@ -21,9 +21,13 @@ from pathlib import Path
 from typing import Generic, TypeVar
 
 DEFAULT_DATA_DIR = Path("data")
+# 程序文件夹（仓库根目录）。录入界面固定使用这里的 data/ 和 output/，与从哪个文件夹、哪个快捷方式启动无关，
+# 避免“换个地方启动，设置和项目都不见了”。
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # 2：室内空气测点读数改为按房间保存、参建单位改为 4 个固定角色（design.md §9）。
 #    版本 1 时尚无真实项目数据，不提供迁移，读到旧文件直接提示版本不受支持。
-SCHEMA_VERSION = 2
+# 3：室内空气色谱项目改为录入组分量（μg），去掉“名义体积”；提供 2 → 3 的迁移。
+SCHEMA_VERSION = 3
 
 _ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -50,11 +54,14 @@ class ProjectStore(Generic[T]):
         to_dict: Callable[[T], dict],
         from_dict: Callable[[dict], T],
         root: Path | str = DEFAULT_DATA_DIR,
+        migrations: dict[int, Callable[[dict], dict]] | None = None,
     ):
         self.report_type = report_type
         self._to_dict = to_dict
         self._from_dict = from_dict
         self.root = Path(root)
+        # 旧版本数据的迁移：键为旧版本号 v，函数把版本 v 的 data 转成版本 v+1
+        self._migrations = migrations or {}
 
     def path_for(self, project_id: str) -> Path:
         # id 会成为文件名，限制字符以免写到 data/ 之外
@@ -76,9 +83,13 @@ class ProjectStore(Generic[T]):
         doc = json.loads(path.read_text(encoding="utf-8"))
         if doc.get("report_type") != self.report_type:
             raise ValueError(f"项目 {project_id} 的报告类型是 {doc.get('report_type')!r}，不是 {self.report_type!r}")
-        if doc.get("schema_version") != SCHEMA_VERSION:
+        version, data = doc.get("schema_version"), doc["data"]
+        while version != SCHEMA_VERSION and version in self._migrations:
+            data = self._migrations[version](data)
+            version += 1
+        if version != SCHEMA_VERSION:
             raise ValueError(f"项目 {project_id} 的数据版本 {doc.get('schema_version')!r} 不受支持")
-        return self._from_dict(doc["data"])
+        return self._from_dict(data)
 
     def list_ids(self) -> list[str]:
         """本报告类型的全部项目编号。"""

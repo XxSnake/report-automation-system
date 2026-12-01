@@ -8,6 +8,13 @@
   </form>
 </div>
 {% if deleted %}<div class="flash flash-ok" data-autohide>已删除项目“{{ deleted }}”</div>{% endif %}
+{% if setup_missing %}
+<div class="flash flash-info">
+  <strong>本机设置还没有填完。</strong>公司信息、Logo 和仪器编号只需设置一次，以后新建项目、导出报告都会自动套用。
+  请到 <a href="/settings">设置</a> 页填写，或在设置页用“导入本机设置”选择之前保存的“本机设置.zip”一次导入。
+  <div class="muted">还缺：{{ setup_missing | join("、") }}</div>
+</div>
+{% endif %}
 
 {% if rows %}
 <table class="table projects">

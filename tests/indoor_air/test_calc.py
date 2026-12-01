@@ -52,9 +52,9 @@ def _gc(key):
     blank, outdoor, samples = s.GC[key]
     return calc.calc_gc(
         calc.GCInput(
-            blank_reported=D(blank),
-            outdoor_reported=D(outdoor),
-            sample_reported=[D(x) for x in samples.split()],
+            blank_ug=D(blank),
+            outdoor_ug=D(outdoor),
+            sample_ug=[D(x) for x in samples.split()],
             temp_c=s.TEMP_C,
             pressure_kpa=s.PRESSURE_KPA,
         )
@@ -62,31 +62,32 @@ def _gc(key):
 
 
 @pytest.mark.parametrize("key", list(s.GC))
-def test_gc_legacy_columns_match_report(key):
-    """“样品实际含量”“扣除室外含量”两栏（名义体积下）的房间均值应与原报告一致。"""
+def test_gc_room_and_outdoor_values(key):
     result = _gc(key)
-    room_vals = calc.room_values([p.net for p in result.points], s.ROOM_OF_POINT, 3)
-    assert tuple(str(round_to(v, 3)) for v in room_vals) == s.GC_LEGACY_ROOM_VALUES[key]
-    assert str(round_to(result.outdoor_actual, 3)) == s.GC_LEGACY_OUTDOOR[key]
+    room_vals = calc.room_values([p.final for p in result.points], s.ROOM_OF_POINT, 3)
+    assert tuple(str(round_to(v, 3)) for v in room_vals) == s.GC_ROOM_VALUES[key]
+    assert str(round_to(result.outdoor_std_conc, 3)) == s.GC_OUTDOOR[key]
 
 
-@pytest.mark.parametrize("key", list(s.GC))
-def test_gc_final_applies_standard_volume(key):
-    """报告取值 = (m − m0)/V0 − 室外，等于旧算法结果 × 名义体积 / V0。"""
-    result = _gc(key)
-    ratio = D(10) / result.v0
-    for p in result.points:
-        assert p.final == pytest.approx(p.net * ratio, abs=D("1e-20"))
-    assert result.outdoor_std_conc == pytest.approx(result.outdoor_actual * ratio, abs=D("1e-20"))
+def test_gc_formula_by_hand():
+    """GB 50325-2020 附录 D：Cc = (m − m0)/V0，再扣除室外 Cw = (mw − m0)/V0。苯 1 号点手算核对。"""
+    result = _gc("benzene")
+    v0 = calc.standard_volume(10, s.TEMP_C, s.PRESSURE_KPA)
+    p = result.points[0]
+    assert p.mass_ug == D("0.45")
+    assert p.std_conc == (D("0.45") - D("0.08")) / v0
+    assert result.outdoor_std_conc == (D("0.24") - D("0.08")) / v0
+    assert p.final == p.std_conc - result.outdoor_std_conc
+    assert str(round_to(p.final, 3)) == "0.029"
 
 
-def test_gc_v0_equals_nominal_means_no_change():
-    inp = calc.GCInput(
-        blank_reported=D("0.008"), outdoor_reported=D("0.024"), sample_reported=[D("0.045")],
-        temp_c=0, pressure_kpa=D("101.3"),
-    )
-    p = calc.calc_gc(inp).points[0]
-    assert p.final == p.net == D("0.021")
+def test_gc_standard_conditions_volume_unchanged():
+    """标准状态（0℃、101.3 kPa）下 V0 = V，浓度即 (m − m0)/V。"""
+    inp = calc.GCInput(blank_ug=D("0.08"), outdoor_ug=D("0.24"), sample_ug=[D("0.45")], temp_c=0, pressure_kpa=D("101.3"))
+    result = calc.calc_gc(inp)
+    assert result.v0 == D(10)
+    assert result.points[0].std_conc == D("0.037")
+    assert result.points[0].final == D("0.021")
 
 
 def test_room_values_single_point_room_takes_point_value():

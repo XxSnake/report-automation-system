@@ -241,3 +241,8 @@ table.points td:last-child { text-align: right; }
 .table.result td.over { color: var(--danger); font-weight: bold; background: var(--error-bg); }
 .table.result tr.outdoor td { background: #f7f9fb; }
 .sim-slot { margin-top: 4px; }
+
+/* 设置页：导入本机设置 */
+.import-card { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 16px; }
+.import-card .hint { margin: 4px 0 0; }
+.import-row { display: flex; gap: 8px; align-items: center; }

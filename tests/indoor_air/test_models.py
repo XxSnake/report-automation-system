@@ -53,7 +53,7 @@ def test_numbers_saved_as_strings_without_losing_precision(saved_and_loaded):
     assert data["environment"] == {"temp_c": "23.6", "pressure_kpa": "80"}
     assert data["rooms"][1]["readings"]["formaldehyde"] == ["0.12"]  # 房间B 只有 1 个点
     assert data["rooms"][0]["readings"]["radon"][2] == "60.0"  # 末尾 0 保留
-    assert data["blank_outdoor"]["benzene"]["blank"] == "0.008"
+    assert data["blank_outdoor"]["benzene"]["blank"] == "0.08"  # μg
     assert data["info"]["building_class"] == "CLASS_II"
     assert data["info"]["test_date"] == "2026-11-20"
     assert data["info"]["participants"] == {
@@ -62,7 +62,7 @@ def test_numbers_saved_as_strings_without_losing_precision(saved_and_loaded):
         "supervisor": "",
         "contractor": "示例施工单位",
     }
-    assert doc["schema_version"] == 2
+    assert doc["schema_version"] == 3
     assert loaded.rooms[0].readings["radon"][2].as_tuple() == D("60.0").as_tuple()
     assert all(isinstance(v, D) for v in loaded.point_readings("benzene"))
 
@@ -90,9 +90,7 @@ def test_loaded_project_spectro_matches_report(saved_and_loaded, key, decimals, 
 @pytest.mark.parametrize("key", list(s.GC))
 def test_loaded_project_gc_matches_calc(saved_and_loaded, key):
     result = calc.calculate(saved_and_loaded[1]).pollutants[key]
-    # 旧算法两栏仍与原报告一致
-    legacy = calc.room_values([p.net for p in result.detail.points], s.ROOM_OF_POINT, 3)
-    assert tuple(str(round_to(v, 3)) for v in legacy) == s.GC_LEGACY_ROOM_VALUES[key]
+    assert tuple(str(round_to(v, 3)) for v in result.room_values) == s.GC_ROOM_VALUES[key]
     # 报告取值与直接调用 calc_gc 完全相同
     blank, outdoor, samples = s.GC[key]
     direct = calc.calc_gc(
@@ -131,7 +129,7 @@ def test_default_params_from_sample_record():
     params = default_params()
     assert params["formaldehyde"].factor == D("2.75") and params["formaldehyde"].volume_l == D(20)
     assert params["ammonia"].factor == D("12.01") and params["ammonia"].volume_l == D(5)
-    assert params["tvoc"] == GCParams(volume_l=D(10), nominal_volume_l=D(10))
+    assert params["tvoc"] == GCParams(volume_l=D(10))
     assert set(params) == {p.key for p in POLLUTANTS}
 
 
@@ -331,3 +329,35 @@ def test_partially_entered_readings_saved_and_reported():
     assert "氨：未录入空白样品读数" in errors
     with pytest.raises(ValidationError):
         calc.calculate(loaded)
+
+
+def test_migrate_v2_gc_report_content_to_ug(tmp_path):
+    """版本 2 的项目：色谱录入的是“报告含量”（mg/m³，按名义体积计），读取时换算为组分量 μg，结果不变。"""
+    project = make_project()
+    store = project_store(tmp_path)
+    path = store.save(project)
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    data = doc["data"]
+    for key in s.GC:
+        data["params"][key]["nominal_volume_l"] = "10"
+        bo = data["blank_outdoor"][key]
+        bo["blank"], bo["outdoor"] = (str(D(v) / 10) for v in (bo["blank"], bo["outdoor"]))
+        for room in data["rooms"]:
+            room["readings"][key] = [str(D(v) / 10) for v in room["readings"][key]]
+    doc["schema_version"] = 2
+    path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+
+    loaded = store.load(project.id)
+    assert loaded.blank_outdoor["benzene"].blank == D("0.080")
+    assert loaded.rooms[0].readings["benzene"][0] == D("0.450")
+    expected = calc.calculate(project)
+    result = calc.calculate(loaded)
+    for key in s.GC:
+        assert result.pollutants[key].room_values == expected.pollutants[key].room_values
+
+
+def test_old_settings_with_nominal_volume_still_load():
+    """旧设置文件里的色谱名义体积 nominal_volume_l 已不再使用，读取时忽略。"""
+    settings = Settings()
+    settings.section("indoor_air")["params"] = {"tvoc": {"volume_l": "10", "nominal_volume_l": "10", "instrument": {}}}
+    assert default_params(settings)["tvoc"] == GCParams(volume_l=D(10))
