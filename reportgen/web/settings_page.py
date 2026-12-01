@@ -53,6 +53,7 @@ def image_extension(content: bytes) -> str | None:
 
 def settings_values(settings: Settings) -> dict[str, str]:
     values = {name: getattr(settings, name) for name, _ in COMPANY_FIELDS}
+    values["report_no_prefix"] = models.report_no_prefix(settings)
     fixed = report_instruments(settings)
     for key, _ in REPORT_INSTRUMENTS:
         values[f"instrument_{key}"] = fixed.get(key, "")
@@ -122,6 +123,7 @@ async def save_settings_route(request: Request):
     for name, _ in COMPANY_FIELDS:
         setattr(settings, name, f.text(name))
     set_report_instruments(settings, **{key: f.text(f"instrument_{key}") for key, _ in REPORT_INSTRUMENTS})
+    models.set_report_no_prefix(settings, f.text("report_no_prefix"))
     models.set_default_params(settings, params)
 
     root.mkdir(parents=True, exist_ok=True)

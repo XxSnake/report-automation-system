@@ -39,6 +39,7 @@ COMPANY_FORM = {
     "instrument_sampler": "CY-01",
     "instrument_balance": "TP-01",
     "instrument_barometer": "QY-01",
+    "report_no_prefix": "XX-KQHJ-",
 }
 
 
@@ -145,6 +146,7 @@ def test_full_flow_enter_sample_and_export(client, dirs):
     save_company_settings(client)
     project_id = new_project(client)
     expected = enter_sample(client, project_id)
+    expected.info.report_no = "XX-KQHJ-" + expected.info.report_no  # 设置了报告编号前缀，保存为完整编号
 
     saved = store(dirs).load(project_id)
     assert models.to_dict(saved) == models.to_dict(expected)  # 录入的内容与样例完全一致（含末尾 0）
@@ -162,7 +164,7 @@ def test_full_flow_enter_sample_and_export(client, dirs):
     assert r.status_code == 200
     wb = openpyxl.load_workbook(io.BytesIO(r.content))
     assert len(wb.worksheets) == len(POLLUTANTS)
-    assert (output / "SN2026-001_原始记录表.xlsx").is_file()
+    assert (output / "XX-KQHJ-SN2026-001_原始记录表.xlsx").is_file()
 
     r = client.get(f"/indoor-air/{project_id}/export/report")
     assert r.status_code == 200
@@ -171,13 +173,13 @@ def test_full_flow_enter_sample_and_export(client, dirs):
     assert "示例检测有限公司" in text or "示例检测有限公司" in "".join(
         c.text for t in doc.tables for row in t.rows for c in row.cells
     )
-    assert (output / "SN2026-001_检验检测报告.docx").is_file()
+    assert (output / "XX-KQHJ-SN2026-001_检验检测报告.docx").is_file()
 
     r = client.get(f"/indoor-air/{project_id}/export/zip")
     assert r.status_code == 200
     names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
-    assert names == ["SN2026-001_原始记录表.xlsx", "SN2026-001_检验检测报告.docx"]
-    assert (output / "SN2026-001_原始记录表与报告.zip").is_file()
+    assert names == ["XX-KQHJ-SN2026-001_原始记录表.xlsx", "XX-KQHJ-SN2026-001_检验检测报告.docx"]
+    assert (output / "XX-KQHJ-SN2026-001_原始记录表与报告.zip").is_file()
 
 
 def test_preview_shows_rounded_room_values(client, dirs):
@@ -528,7 +530,7 @@ def settings_zip(settings_doc: dict, files: dict[str, bytes], folder: str = "dat
 def sample_settings_doc() -> dict:
     from reportgen.common.settings import Settings
 
-    settings = Settings(**{k: v for k, v in COMPANY_FORM.items() if not k.startswith("instrument_")})
+    settings = Settings(**{k: v for k, v in COMPANY_FORM.items() if not k.startswith(("instrument_", "report_no"))})
     settings.cover_logo, settings.header_logo = "logo_cover.png", "logo_header.png"
     params = models.default_params()
     for p in POLLUTANTS:
@@ -542,6 +544,7 @@ def sample_settings_doc() -> dict:
         "company_fax", "cover_logo", "header_logo")}
     doc["report_types"] = settings.report_types
     doc["report_types"]["indoor_air"]["report_instruments"] = {"sampler": "CY-01", "balance": "TP-01", "barometer": "QY-01"}
+    doc["report_types"]["indoor_air"]["report_no_prefix"] = "XX-KQHJ-"
     # 旧版设置文件里的色谱名义体积，导入时忽略
     doc["report_types"]["indoor_air"]["params"]["tvoc"]["nominal_volume_l"] = "10"
     return doc
@@ -627,3 +630,41 @@ def test_static_files_have_version(client):
         m = re.search(rf'/static/{name}\?v=([0-9a-f]{{10}})', html)
         assert m, name
         assert client.get(f"/static/{name}?v={m.group(1)}").status_code == 200
+
+
+# ---------------------------------------------------------------- 报告编号前缀
+
+
+def test_report_no_prefix_helpers():
+    assert models.join_report_no("XX-KQHJ-", "2026-022") == "XX-KQHJ-2026-022"
+    assert models.join_report_no("XX-KQHJ-", " XX-KQHJ-2026-022 ") == "XX-KQHJ-2026-022"  # 录入完整编号不重复加
+    assert models.join_report_no("XX-KQHJ-", "") == ""
+    assert models.join_report_no("", "2026-022") == "2026-022"  # 没设置前缀时照录入的保存
+    assert models.split_report_no("XX-KQHJ-", "XX-KQHJ-2026-012") == "2026-012"
+    assert models.split_report_no("XX-KQHJ-", "OTHER-1") == "OTHER-1"
+
+
+def test_report_no_entered_without_prefix(client, dirs):
+    """设置了前缀后，录入时只填年份和序号，保存为完整编号；再打开只显示后半部分。"""
+    save_company_settings(client)
+    assert models.report_no_prefix(load_settings(dirs[0])) == "XX-KQHJ-"
+    project_id = new_project(client)
+    form = info_form(make_project()) | {"report_no": "2026-022"}
+    assert client.post(f"/indoor-air/{project_id}/info", data=form).status_code == 303
+    project = store(dirs).load(project_id)
+    assert project.info.report_no == "XX-KQHJ-2026-022"
+    html = client.get(f"/indoor-air/{project_id}/info").text
+    assert '<span class="unit prefix">XX-KQHJ-</span>' in html and 'value="2026-022"' in html
+    assert "XX-KQHJ-2026-022" in client.get("/").text  # 项目列表显示完整编号
+
+    project.simulated = True
+    store(dirs).save(project)
+    assert "MN-XX-KQHJ-2026-022" in client.get("/").text
+
+
+def test_home_page_reminds_report_no_prefix(client, dirs):
+    data = COMPANY_FORM | full_settings_params() | {"report_no_prefix": ""}
+    files = {"cover_logo_file": ("a.png", PNG, "image/png"), "header_logo_file": ("b.png", PNG, "image/png")}
+    client.post("/settings", data=data, files=files)
+    html = client.get("/").text
+    assert "本机设置还没有填完" in html and "报告编号前缀" in html

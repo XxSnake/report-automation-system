@@ -7,7 +7,9 @@
   <div class="cols-2">
     <fieldset class="card">
       <legend>报告与工程</legend>
-      {{ input("report_no", "报告编号", values, errors, hint="模拟项目导出时自动加 MN- 前缀，这里不用填" if project.simulated else "") }}
+      {% set no_hint = "只填前缀后面的年份和序号，如 2026-022" if report_no_prefix else "可在“设置”页填写固定前缀，以后只录入年份和序号" %}
+      {% if project.simulated %}{% set no_hint = no_hint ~ "；模拟项目导出时自动加 MN- 前缀" %}{% endif %}
+      {{ input("report_no", "报告编号", values, errors, prefix=report_no_prefix, placeholder="2026-022" if report_no_prefix else "", hint=no_hint) }}
       {{ input("project_name", "工程名称", values, errors, wide=True) }}
       {{ input("project_address", "工程地址", values, errors, wide=True) }}
       {{ input("client", "委托单位", values, errors, wide=True) }}

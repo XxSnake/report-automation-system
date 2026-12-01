@@ -38,7 +38,7 @@ from reportgen.common.settings import LOGO_FIELDS, Settings
 from reportgen.common.storage import DEFAULT_DATA_DIR
 
 from .calc import ProjectResult, exceedances
-from .models import REPORT_TYPE, IndoorAirProject, ValidationError, default_params
+from .models import REPORT_TYPE, IndoorAirProject, ValidationError, default_params, report_no_prefix
 from .render import WATERMARK_TEXT
 from .sampling import BandCount, sampling_summary
 from .standards import POLLUTANTS, BuildingClass
@@ -106,6 +106,8 @@ def setup_problems(settings: Settings, data_root: Path | str = DEFAULT_DATA_DIR)
     """本机设置还缺哪些长期固定的信息（项目列表页的首次使用提示）：公司信息、固定仪器编号、
     各检测项目的仪器编号、Logo。全部填好后为空列表。"""
     problems = list(settings.missing_company_fields())
+    if not report_no_prefix(settings):
+        problems.append("报告编号前缀")
     fixed = report_instruments(settings)
     problems += [f"{name}编号" for key, name in REPORT_INSTRUMENTS if not fixed.get(key, "").strip()]
     params = default_params(settings)
