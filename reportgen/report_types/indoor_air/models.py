@@ -17,6 +17,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from reportgen.common import report_no as report_numbers
+from reportgen.common.errors import ValidationError  # noqa: F401  各模块沿用 models.ValidationError
 from reportgen.common.rounding import to_decimal
 from reportgen.common.settings import Settings
 from reportgen.common.storage import DEFAULT_DATA_DIR, ProjectStore
@@ -151,27 +153,16 @@ def default_params(settings: Settings | None = None) -> dict[str, Params]:
 
 def report_no_prefix(settings: Settings) -> str:
     """报告编号的固定前缀（本机设置，如“XX-KQHJ-”）。前缀含公司代号，只能放在本机设置里。"""
-    return str(settings.report_types.get(REPORT_TYPE, {}).get("report_no_prefix", "")).strip()
+    return report_numbers.report_no_prefix(settings, REPORT_TYPE)
 
 
 def set_report_no_prefix(settings: Settings, prefix: str) -> None:
-    settings.section(REPORT_TYPE)["report_no_prefix"] = prefix.strip()
+    report_numbers.set_report_no_prefix(settings, REPORT_TYPE, prefix)
 
 
-def join_report_no(prefix: str, suffix: str) -> str:
-    """录入的“年份-编号”（如 2026-022）加上固定前缀得到完整报告编号。
-    已经带前缀的（录入了完整编号）不重复加；没填写时为空。"""
-    suffix = suffix.strip()
-    if not suffix or not prefix or suffix.startswith(prefix):
-        return suffix
-    return prefix + suffix
-
-
-def split_report_no(prefix: str, report_no: str) -> str:
-    """完整报告编号 → 录入框里显示的部分（去掉固定前缀）；不以前缀开头的原样显示。"""
-    if prefix and report_no.startswith(prefix):
-        return report_no[len(prefix):]
-    return report_no
+# 与报告类型无关的编号拼接，放在 reportgen.common.report_no，这里保留原名称
+join_report_no = report_numbers.join_report_no
+split_report_no = report_numbers.split_report_no
 
 
 def fill_from_settings(project: IndoorAirProject, settings: Settings) -> bool:
@@ -304,14 +295,6 @@ def new_project(settings: Settings | None = None) -> IndoorAirProject:
 
 
 # ---------------------------------------------------------------- 校验
-
-
-class ValidationError(ValueError):
-    """录入数据不完整或不一致，`errors` 为逐条的中文提示。"""
-
-    def __init__(self, errors: list[str]):
-        super().__init__("；".join(errors))
-        self.errors = errors
 
 
 def _room_point_count(room: Room, errors: list[str]) -> int | None:

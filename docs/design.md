@@ -99,8 +99,12 @@ report-automation-system/
 ├── reportgen/
 │   ├── common/               各报告类型共用
 │   │   ├── rounding.py       修约
-│   │   ├── settings.py       本机设置（公司信息、Logo 路径、全局默认参数），存于 data/settings.json
-│   │   └── storage.py        项目存储（每个项目一个 JSON 文件）
+│   │   ├── settings.py       本机设置（公司信息、Logo 路径、各报告类型的设置），存于 data/settings.json
+│   │   ├── storage.py        项目存储（每个项目一个 JSON 文件，数据版本按报告类型各自编号）
+│   │   ├── errors.py         ValidationError（逐条中文提示）
+│   │   ├── report_no.py      报告编号：前缀按报告类型存本机设置，录入时只填年份和序号
+│   │   └── docx_report.py    Word 报告共用处理：占位符跨 run 替换、公司信息、Logo、封面栏目下划线对齐、
+│   │                         页眉去横线、“共 N 页”页数域、声明修改、签字区、表格行属性、水印、文档属性
 │   ├── report_types/
 │   │   └── indoor_air/       室内空气检测
 │   │       ├── standards.py  检测项目、限值、修约位数
@@ -209,6 +213,8 @@ report-automation-system/
 | 2026-12-01 | Windows 启动脚本 `.bat` 只含 ASCII 字符，逻辑和中文提示放在 `scripts/launcher_windows.ps1`（UTF-8 带 BOM）；启动脚本先检查是否在仓库文件夹里 | 用户实测：英文系统语言的 Windows 上，`.bat` 中的中文即使 `chcp 65001` 也会被 cmd 拆错；用户把 `.bat` 单独拷到桌面后，脚本在桌面建了 `.venv` 并安装失败 |
 | 2026-12-01 | 第二种报告：基桩低应变法桩身完整性检测。数据来自仪器软件导出的结果汇总表和波形图（.docx），上传后自动读取；波形图按顺序与桩对应，直接插入原始 EMF；不做原始记录表和模拟数据 | 用户确认（pile-low-strain.md §9）；原报告附图是截图，插入原图打印更清晰 |
 | 2026-12-01 | 恢复 §10 路线图 | Web 界面那次提交（d3254ac）误删了 §10，README、AGENTS.md 仍引用它 |
+| 2026-12-01 | 两种报告共用的 Word 处理抽到 `common/docx_report.py`（占位符、封面、声明、签字区、页眉、Logo、水印等），`ValidationError` 移到 `common/errors.py`、报告编号拼接移到 `common/report_no.py`，原模块保留原名称 | 室内空气与低应变的版式修改要求相同（用户 2026-12-01），只保留一份实现；重构前后室内空气报告各部件 XML 逐字节相同 |
+| 2026-12-01 | 项目文件的 `schema_version` 按报告类型各自编号（`ProjectStore(schema_version=…)`，默认值仍是室内空气的 4） | 一种报告的结构变化不应迫使另一种报告写迁移；室内空气已有文件不受影响 |
 
 ## 10. 路线图
 
