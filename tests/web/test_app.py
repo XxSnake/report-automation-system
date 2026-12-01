@@ -448,3 +448,143 @@ def test_rejects_foreign_host_and_cross_site_post(client):
     r = client.post("/indoor-air/new", headers={"origin": "http://evil.example"})
     assert r.status_code == 403
     assert client.post("/indoor-air/new", headers={"origin": "http://testserver"}).status_code == 303
+
+
+# ---------------------------------------------------------------- 设置一次、自动套用
+
+
+def full_settings_params() -> dict[str, str]:
+    """各检测项目的仪器型号、编号都填好的默认参数表单。"""
+    params = params_values(models.default_params())
+    for p in POLLUTANTS:
+        params[f"p-{p.key}-model"], params[f"p-{p.key}-serial"] = f"M-{p.key}", f"S-{p.key}"
+        if f"p-{p.key}-desorber_serial" in params:
+            params[f"p-{p.key}-desorber_model"], params[f"p-{p.key}-desorber_serial"] = "TD", "S-TD"
+    return params
+
+
+def test_project_created_before_settings_gets_instruments(client, dirs):
+    """先建项目、后填设置：打开项目时自动补上仪器型号编号，不用逐个项目重填；已填写的不覆盖。"""
+    project_id = new_project(client)
+    project = store(dirs).load(project_id)
+    assert project.params["benzene"].instrument.serial == ""
+    project.params["radon"].instrument.serial = "本项目的测氡仪"
+    store(dirs).save(project)
+
+    save_company_settings(client, **full_settings_params())
+    html = client.get(f"/indoor-air/{project_id}/params").text
+    assert 'value="S-benzene"' in html and 'value="S-TD"' in html
+    assert 'value="本项目的测氡仪"' in html
+
+    assert "仪器参数未填写" not in client.get(f"/indoor-air/{project_id}/preview").text
+
+    form = params_values(store(dirs).load(project_id).params)  # 文件里仍是空的
+    assert form["p-benzene-serial"] == ""
+    client.post(f"/indoor-air/{project_id}/info", data=info_form(make_project()))  # 保存任一页面
+    saved = store(dirs).load(project_id)
+    assert saved.params["benzene"].instrument.serial == "S-benzene"  # 补上的值一并写入
+    assert saved.params["radon"].instrument.serial == "本项目的测氡仪"
+
+
+def test_fill_from_settings_keeps_project_values():
+    from reportgen.common.settings import Settings
+
+    settings = Settings()
+    params = models.default_params()
+    params["tvoc"].instrument.serial = "GC-1"
+    params["tvoc"].desorber.serial = "TD-1"
+    models.set_default_params(settings, params)
+    project = models.IndoorAirProject()
+    project.params["benzene"].instrument.serial = "GC-0"
+    assert models.fill_from_settings(project, settings)
+    assert project.params["benzene"].instrument.serial == "GC-0"  # 已填写的不覆盖
+    assert project.params["tvoc"].instrument.serial == "GC-1"
+    assert project.params["tvoc"].desorber.serial == "TD-1"
+    assert not models.fill_from_settings(project, settings)  # 再补一次没有变化
+
+
+def test_home_page_reminds_until_setup_complete(client, dirs):
+    html = client.get("/").text
+    assert "本机设置还没有填完" in html and "公司名称" in html and "封面 Logo" in html
+
+    data = COMPANY_FORM | full_settings_params()
+    files = {"cover_logo_file": ("a.png", PNG, "image/png"), "header_logo_file": ("b.png", PNG, "image/png")}
+    assert client.post("/settings", data=data, files=files).status_code == 303
+    assert "本机设置还没有填完" not in client.get("/").text
+
+
+def settings_zip(settings_doc: dict, files: dict[str, bytes], folder: str = "data/") -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zf:
+        zf.writestr(folder + "settings.json", json.dumps(settings_doc, ensure_ascii=False))
+        for name, content in files.items():
+            zf.writestr(folder + name, content)
+        zf.writestr(folder + "说明.txt", "说明")
+    return buffer.getvalue()
+
+
+def sample_settings_doc() -> dict:
+    from reportgen.common.settings import Settings
+
+    settings = Settings(**{k: v for k, v in COMPANY_FORM.items() if not k.startswith("instrument_")})
+    settings.cover_logo, settings.header_logo = "logo_cover.png", "logo_header.png"
+    params = models.default_params()
+    for p in POLLUTANTS:
+        params[p.key].instrument.serial = f"S-{p.key}"
+        if hasattr(params[p.key], "desorber"):
+            params[p.key].desorber.serial = "S-TD"
+    params["tvoc"].instrument.serial = "GC-1"
+    models.set_default_params(settings, params)
+    doc = {name: getattr(settings, name) for name in (
+        "company", "company_address", "company_address_short", "company_postcode", "company_phone",
+        "company_fax", "cover_logo", "header_logo")}
+    doc["report_types"] = settings.report_types
+    doc["report_types"]["indoor_air"]["report_instruments"] = {"sampler": "CY-01", "balance": "TP-01", "barometer": "QY-01"}
+    # 旧版设置文件里的色谱名义体积，导入时忽略
+    doc["report_types"]["indoor_air"]["params"]["tvoc"]["nominal_volume_l"] = "10"
+    return doc
+
+
+def test_import_settings_zip(client, dirs):
+    save_company_settings(client, company="旧公司")
+    content = settings_zip(sample_settings_doc(), {"logo_cover.png": PNG, "logo_header.png": PNG})
+    r = client.post("/settings/import", files={"settings_zip": ("本机设置.zip", content, "application/zip")})
+    assert r.status_code == 303 and r.headers["location"] == "/settings?imported=1"
+
+    settings = load_settings(dirs[0])
+    assert settings.company == "示例检测有限公司"
+    assert (settings.cover_logo, settings.header_logo) == ("logo_cover.png", "logo_header.png")
+    assert (dirs[0] / "logo_cover.png").read_bytes() == PNG
+    assert models.default_params(settings)["tvoc"].instrument.serial == "GC-1"
+    assert not (dirs[0] / "说明.txt").exists()  # 只取设置和 Logo，不解压其他文件
+    backups = list(dirs[0].glob("settings.backup-*.json"))
+    assert len(backups) == 1 and "旧公司" in backups[0].read_text(encoding="utf-8")
+    assert "已导入本机设置" in client.get("/settings?imported=1").text
+    assert "本机设置还没有填完" not in client.get("/").text
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (b"not a zip", "不是有效的 zip 文件"),
+        (settings_zip({"company": "x"}, {}, folder="").replace(b"settings.json", b"settingsXjson"), "没有 settings.json"),
+        (settings_zip({"company": "x", "cover_logo": "logo_cover.png"}, {}), "找不到封面 Logo"),
+        (settings_zip({"company": "x", "cover_logo": "../../evil.png"}, {}), "找不到封面 Logo"),
+        (settings_zip({"company": "x", "cover_logo": "a.png"}, {"a.png": b"not an image"}), "不是 PNG"),
+    ],
+)
+def test_import_settings_zip_rejects_bad_files(client, dirs, content, message):
+    save_company_settings(client, company="原公司")
+    r = client.post("/settings/import", files={"settings_zip": ("x.zip", content, "application/zip")})
+    assert r.status_code == 400 and message in r.text
+    assert load_settings(dirs[0]).company == "原公司"  # 导入失败不改动现有设置
+
+
+def test_web_uses_program_folder_by_default():
+    """默认的 data/、output/ 在程序文件夹下，与从哪个文件夹启动无关。"""
+    from reportgen.common.storage import PROJECT_ROOT
+    from reportgen.web.app import DEFAULT_DATA_DIR, DEFAULT_OUTPUT_DIR
+
+    assert (PROJECT_ROOT / "pyproject.toml").is_file()
+    assert DEFAULT_DATA_DIR == PROJECT_ROOT / "data" and DEFAULT_DATA_DIR.is_absolute()
+    assert DEFAULT_OUTPUT_DIR == PROJECT_ROOT / "output"

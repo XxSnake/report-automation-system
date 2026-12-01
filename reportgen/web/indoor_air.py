@@ -67,12 +67,16 @@ BUILDING_CLASSES = {"CLASS_I": BuildingClass.CLASS_I, "CLASS_II": BuildingClass.
 
 
 def load_project(request: Request, project_id: str) -> IndoorAirProject:
+    """读取项目，并用本机设置补上没填的仪器型号、编号（models.fill_from_settings），
+    这样仪器信息只需在设置页填一次；补上的值在下次保存项目时一并写入。"""
     try:
-        return store(request).load(project_id)
+        project = store(request).load(project_id)
     except FileNotFoundError:
         raise HTTPException(404, "找不到这个项目，可能已被删除") from None
     except ValueError as e:
         raise HTTPException(400, f"无法打开项目：{e}") from None
+    models.fill_from_settings(project, settings_of(request))
+    return project
 
 
 def page_of_error(message: str) -> str:
@@ -169,6 +173,7 @@ def project_list(request: Request):
         "projects.html",
         rows=[row for _, row in rows],
         deleted=request.query_params.get("deleted"),
+        setup_missing=report.setup_problems(settings_of(request), data_dir(request)),
     )
 
 

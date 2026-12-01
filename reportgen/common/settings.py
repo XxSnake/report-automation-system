@@ -82,9 +82,23 @@ def load_settings(root: Path | str = DEFAULT_DATA_DIR) -> Settings:
     path = settings_path(root)
     if not path.exists():
         return Settings()
-    doc = json.loads(path.read_text(encoding="utf-8"))
-    strings = {name: doc.get(name, "") for name, _ in COMPANY_FIELDS + LOGO_FIELDS}
-    return Settings(**strings, report_types=dict(doc.get("report_types", {})))
+    return settings_from_dict(json.loads(path.read_text(encoding="utf-8")))
+
+
+def settings_from_dict(doc: dict) -> Settings:
+    """settings.json 的内容 → Settings。字段缺少时为空；类型不对时抛出 ValueError（中文提示）。"""
+    if not isinstance(doc, dict):
+        raise ValueError("设置文件格式不对")
+    strings = {}
+    for name, label in COMPANY_FIELDS + LOGO_FIELDS:
+        value = doc.get(name, "")
+        if not isinstance(value, str):
+            raise ValueError(f"设置文件中“{label}”应为文字")
+        strings[name] = value
+    report_types = doc.get("report_types", {})
+    if not isinstance(report_types, dict):
+        raise ValueError("设置文件中 report_types 格式不对")
+    return Settings(**strings, report_types=dict(report_types))
 
 
 def save_settings(settings: Settings, root: Path | str = DEFAULT_DATA_DIR) -> Path:

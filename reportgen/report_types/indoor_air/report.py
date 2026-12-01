@@ -33,11 +33,11 @@ from docx.text.paragraph import Paragraph
 from lxml import etree
 
 from reportgen.common.rounding import round_to
-from reportgen.common.settings import Settings
+from reportgen.common.settings import LOGO_FIELDS, Settings
 from reportgen.common.storage import DEFAULT_DATA_DIR
 
 from .calc import ProjectResult, exceedances
-from .models import REPORT_TYPE, IndoorAirProject, ValidationError
+from .models import REPORT_TYPE, IndoorAirProject, ValidationError, default_params
 from .render import WATERMARK_TEXT
 from .sampling import BandCount, sampling_summary
 from .standards import POLLUTANTS, BuildingClass
@@ -98,6 +98,23 @@ def set_report_instruments(settings: Settings, **serials: str) -> None:
     if unknown:
         raise ValueError(f"未知的仪器：{'、'.join(sorted(unknown))}")
     settings.section(REPORT_TYPE).setdefault("report_instruments", {}).update(serials)
+
+
+def setup_problems(settings: Settings, data_root: Path | str = DEFAULT_DATA_DIR) -> list[str]:
+    """本机设置还缺哪些长期固定的信息（项目列表页的首次使用提示）：公司信息、固定仪器编号、
+    各检测项目的仪器编号、Logo。全部填好后为空列表。"""
+    problems = list(settings.missing_company_fields())
+    fixed = report_instruments(settings)
+    problems += [f"{name}编号" for key, name in REPORT_INSTRUMENTS if not fixed.get(key, "").strip()]
+    params = default_params(settings)
+    for _, name, keys, attr in _PROJECT_INSTRUMENTS:
+        if not any(getattr(params[key], attr).serial.strip() for key in keys):
+            problems.append(f"{name}编号")
+    for name, label in LOGO_FIELDS:
+        path = settings.logo_path(name, data_root)
+        if path is None or not path.is_file():
+            problems.append(label)
+    return problems
 
 
 def report_problems(

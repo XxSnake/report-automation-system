@@ -2,11 +2,25 @@
 
 from __future__ import annotations
 
+import io
+import json
+import posixpath
+import shutil
+import zipfile
+from datetime import datetime
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from starlette.datastructures import UploadFile
 
-from reportgen.common.settings import COMPANY_FIELDS, LOGO_FIELDS, Settings, save_settings
+from reportgen.common.settings import (
+    COMPANY_FIELDS,
+    LOGO_FIELDS,
+    SETTINGS_FILE,
+    Settings,
+    save_settings,
+    settings_from_dict,
+)
 from reportgen.report_types.indoor_air import models
 from reportgen.report_types.indoor_air.report import REPORT_INSTRUMENTS, report_instruments, set_report_instruments
 from reportgen.report_types.indoor_air.standards import POLLUTANTS, Method
@@ -45,7 +59,7 @@ def settings_values(settings: Settings) -> dict[str, str]:
     return values | params_values(models.default_params(settings))
 
 
-def _page(request: Request, settings: Settings, values, errors, status_code=200):
+def _page(request: Request, settings: Settings, values, errors, status_code=200, import_error: str = ""):
     root = data_dir(request)
     logos = {}
     for name, label in LOGO_FIELDS:
@@ -70,6 +84,8 @@ def _page(request: Request, settings: Settings, values, errors, status_code=200)
         differs=set(),
         settings_file=(root / "settings.json").resolve(),
         saved=request.query_params.get("saved") == "1",
+        imported=request.query_params.get("imported") == "1",
+        import_error=import_error,
     )
 
 
@@ -120,6 +136,94 @@ async def save_settings_route(request: Request):
             setattr(settings, name, filename)
     save_settings(settings, root)
     return RedirectResponse("/settings?saved=1", status_code=303)
+
+
+IMPORT_MAX_BYTES = 30 * 1024 * 1024  # 本机设置 zip 的大小上限
+_SETTINGS_MAX_BYTES = 1024 * 1024
+
+
+def read_settings_zip(content: bytes) -> tuple[Settings, dict[str, tuple[bytes, str]]]:
+    """读取“本机设置.zip”：其中的 settings.json，以及它引用的封面、页眉 Logo。
+
+    返回 (设置, {Logo 字段: (图片内容, 扩展名)})。zip 只当数据读取：只找 settings.json 和它引用的图片，
+    不解压其他文件，路径不能跳出 settings.json 所在的文件夹。格式不对时抛出 ValueError（中文提示）。
+    """
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(content))
+    except zipfile.BadZipFile:
+        raise ValueError("这不是有效的 zip 文件，请选择之前保存的“本机设置.zip”") from None
+    with zf:
+        entries = {i.filename: i for i in zf.infolist() if not i.is_dir() and not i.filename.startswith("__MACOSX/")}
+        candidates = [name for name in entries if posixpath.basename(name) == SETTINGS_FILE]
+        if not candidates:
+            raise ValueError(f"zip 里没有 {SETTINGS_FILE}，请选择之前保存的“本机设置.zip”")
+        if len(candidates) > 1:
+            raise ValueError(f"zip 里有多个 {SETTINGS_FILE}，无法确定用哪一个")
+        info = entries[candidates[0]]
+        if info.file_size > _SETTINGS_MAX_BYTES:
+            raise ValueError(f"{SETTINGS_FILE} 太大，不像是本机设置文件")
+        try:
+            doc = json.loads(zf.read(info).decode("utf-8-sig"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ValueError(f"{SETTINGS_FILE} 内容格式不对") from None
+        settings = settings_from_dict(doc)
+
+        base = posixpath.dirname(info.filename)
+        logos: dict[str, tuple[bytes, str]] = {}
+        for name, label in LOGO_FIELDS:
+            value = getattr(settings, name).strip().replace("\\", "/")
+            if not value:
+                continue
+            target = posixpath.normpath(posixpath.join(base, value))
+            if value.startswith("/") or target.startswith("../") or target not in entries:
+                raise ValueError(f"zip 里找不到{label}图片“{value}”")
+            logo = entries[target]
+            if logo.file_size > LOGO_MAX_BYTES:
+                raise ValueError(f"{label}图片不能超过 5 MB")
+            data = zf.read(logo)
+            ext = image_extension(data)
+            if ext is None:
+                raise ValueError(f"{label}“{value}”不是 PNG、JPG、GIF 或 BMP 图片")
+            logos[name] = (data, ext)
+    return settings, logos
+
+
+@router.post("/settings/import")
+async def import_settings_route(request: Request):
+    """导入“本机设置.zip”：一次填好公司信息、Logo、固定仪器编号和默认参数。原有设置先备份。"""
+    form = await request.form()
+    upload = form.get("settings_zip")
+    current = settings_of(request)
+
+    def fail(message: str):
+        return _page(request, current, settings_values(current), {}, status_code=400, import_error=message)
+
+    if not isinstance(upload, UploadFile) or not upload.filename:
+        return fail("请先选择“本机设置.zip”文件")
+    content = await upload.read(IMPORT_MAX_BYTES + 1)
+    if len(content) > IMPORT_MAX_BYTES:
+        return fail("文件太大，不像是本机设置文件")
+    try:
+        imported, logos = read_settings_zip(content)
+    except ValueError as e:
+        return fail(str(e))
+
+    root = data_dir(request)
+    root.mkdir(parents=True, exist_ok=True)
+    existing = root / SETTINGS_FILE
+    if existing.exists():  # 覆盖前备份，导错了还能找回
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        shutil.copy2(existing, root / f"settings.backup-{stamp}.json")
+    for name, _ in LOGO_FIELDS:
+        _remove_managed_logo(current, name, root)
+        setattr(imported, name, "")
+        if name in logos:
+            data, ext = logos[name]
+            filename = LOGO_FILES[name] + ext
+            (root / filename).write_bytes(data)
+            setattr(imported, name, filename)
+    save_settings(imported, root)
+    return RedirectResponse("/settings?imported=1", status_code=303)
 
 
 def _remove_managed_logo(settings: Settings, name: str, root) -> None:

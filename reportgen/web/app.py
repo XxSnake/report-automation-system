@@ -12,12 +12,13 @@ from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from reportgen.common.storage import DEFAULT_DATA_DIR
+from reportgen.common.storage import PROJECT_ROOT
 
 from . import indoor_air, settings_page
 from .templating import WEB_DIR, render
 
-DEFAULT_OUTPUT_DIR = Path("output")
+DEFAULT_DATA_DIR = PROJECT_ROOT / "data"  # 项目文件和本机设置
+DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "output"  # 导出文件
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
 

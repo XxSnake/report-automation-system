@@ -4,7 +4,21 @@
 {% block content %}
 <div class="page-head"><h1>设置</h1></div>
 <div class="flash flash-info">这些信息只保存在本机（<code>{{ settings_file }}</code>），不会上传。换电脑时把 data 文件夹一起拷过去即可。</div>
+{% if imported %}<div class="flash flash-ok">已导入本机设置，请核对下面的内容。如果之前已有设置，原设置已备份在 data 文件夹（settings.backup-日期.json）。</div>{% endif %}
+{% if import_error %}<div class="flash flash-error">导入失败：{{ import_error }}</div>{% endif %}
 {% if errors %}<div class="flash flash-error">有输入格式不对，请按红色提示修改后再保存。</div>{% endif %}
+
+<form method="post" action="/settings/import" enctype="multipart/form-data" class="card import-card">
+  <div>
+    <strong>导入本机设置</strong>
+    <p class="hint">选择之前保存的“本机设置.zip”，一次填好公司信息、Logo、固定仪器编号和各项目默认参数。
+      导入会替换当前设置，原设置自动备份到 data 文件夹。</p>
+  </div>
+  <div class="import-row">
+    <input type="file" name="settings_zip" accept=".zip,application/zip" required>
+    <button class="btn" type="submit">导入</button>
+  </div>
+</form>
 <form method="post" enctype="multipart/form-data" data-track autocomplete="off">
   <div class="cols-2">
     <fieldset class="card">
@@ -46,7 +60,7 @@
     </div>
   </div>
 
-  <h2 class="section-title">各检测项目的默认参数 <small>新建项目时套用；已有项目不受影响（可在项目的“仪器参数”页恢复为默认值）</small></h2>
+  <h2 class="section-title">各检测项目的默认参数 <small>新建项目时套用；已有项目中没填的仪器型号、编号也会自动用这里的值补上</small></h2>
   {{ params_fields(pollutants, Method, values, errors, differs) }}
 
   {% call save_bar("保存设置") %}{% endcall %}

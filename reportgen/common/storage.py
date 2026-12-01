@@ -21,6 +21,9 @@ from pathlib import Path
 from typing import Generic, TypeVar
 
 DEFAULT_DATA_DIR = Path("data")
+# 程序文件夹（仓库根目录）。录入界面固定使用这里的 data/ 和 output/，与从哪个文件夹、哪个快捷方式启动无关，
+# 避免“换个地方启动，设置和项目都不见了”。
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # 2：室内空气测点读数改为按房间保存、参建单位改为 4 个固定角色（design.md §9）。
 #    版本 1 时尚无真实项目数据，不提供迁移，读到旧文件直接提示版本不受支持。
 # 3：室内空气色谱项目改为录入组分量（μg），去掉“名义体积”；提供 2 → 3 的迁移。

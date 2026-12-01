@@ -149,6 +149,38 @@ def default_params(settings: Settings | None = None) -> dict[str, Params]:
     return params
 
 
+def fill_from_settings(project: IndoorAirProject, settings: Settings) -> bool:
+    """项目中没填的仪器型号、编号（含热解析仪）和标准曲线日期，用本机设置的默认值补上（就地修改）。
+
+    仪器信息长期固定，只需在设置里填一次：设置之前建的项目、或新建后才补全设置的项目，
+    打开时自动补上，不用逐个项目重填。已经填写的值不覆盖（保留该项目当时的仪器）。返回是否有补充。
+    """
+    defaults = default_params(settings)
+    changed = False
+    for key, default in defaults.items():
+        params = project.params.get(key)
+        if params is None:
+            project.params[key] = default
+            changed = True
+            continue
+        pairs = [(params.instrument, default.instrument)]
+        if isinstance(params, GCParams) and isinstance(default, GCParams):
+            pairs.append((params.desorber, default.desorber))
+        for mine, theirs in pairs:
+            for attr in ("model", "serial"):
+                if not getattr(mine, attr).strip() and getattr(theirs, attr).strip():
+                    setattr(mine, attr, getattr(theirs, attr))
+                    changed = True
+        if (
+            isinstance(params, (SpectroParams, GCParams))
+            and params.curve_date is None
+            and getattr(default, "curve_date", None) is not None
+        ):
+            params.curve_date = default.curve_date
+            changed = True
+    return changed
+
+
 def set_default_params(settings: Settings, params: dict[str, Params]) -> None:
     """把参数保存为全局默认值（之后用 `save_settings` 写入文件）。已有项目不受影响。"""
     settings.section(REPORT_TYPE)["params"] = {key: _params_to_dict(v) for key, v in params.items()}
