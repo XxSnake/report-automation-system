@@ -129,15 +129,13 @@ def date_sentence_text(dates: list[date]) -> str:
 # ---------------------------------------------------------------- 段落文字（§3.3）
 
 
-def _categories_text(stats: Statistics, phrase: str, spaced: bool = False) -> str:
-    """“Ⅰ类桩5根，占抽检比例83.33%，Ⅱ类桩1根，占抽检比例16.67%”。
+def _categories_text(stats: Statistics, phrase: str) -> str:
+    """“ Ⅰ 类桩5根，占抽检比例83.33%， Ⅱ 类桩1根，占抽检比例16.67%”。
 
-    spaced=True 时罗马数字前后各加一个空格（“ Ⅰ 类桩”）：首页检测结论的字体中罗马数字与前后的字挤在一起
-    （用户 2026-12-01 要求）。"""
-    def label(c: CategoryCount) -> str:
-        return f" {c.category.value} 类桩" if spaced else c.category.label
-
-    return "，".join(f"{label(c)}{c.count}根，{phrase}{percent_text(c.percent)}" for c in stats.categories)
+    罗马数字前后各加一个空格：报告字体中罗马数字与前后的字挤在一起（用户 2026-12-01 要求，首页检测结论和八、结论都加）。"""
+    return "，".join(
+        f" {c.category.value} 类桩{c.count}根，{phrase}{percent_text(c.percent)}" for c in stats.categories
+    )
 
 
 def _with_supplement(text: str, stats: Statistics, supplement: str) -> str:
@@ -190,7 +188,7 @@ def paragraphs(
     summary = (
         f"依据{STANDARD_TITLE}（{STANDARD}）对{project_name}{n}根工程桩进行了桩身完整性检测（低应变法），"
         f"该项目工程桩共施工{stats.total}根，抽检比例为{percent_text(stats.ratio)}。"
-        f"其中{_categories_text(stats, '占抽检比例', spaced=True)}。"
+        f"其中{_categories_text(stats, '占抽检比例')}。"
     )
     final = f"本次低应变试验共检测{n}根工程桩，其中{_categories_text(stats, '占所测桩数的')}。"
     return Paragraphs(

@@ -41,7 +41,7 @@ def test_sample_report(tmp_path):
     texts = body_texts(doc)
     assert "该工程位于示例市示例路1号，由示例建设单位建设；示例设计单位设计；示例监理单位监理；示例施工单位施工。" in texts
     assert any(t.startswith("依据《建筑基桩检测技术规范》（JGJ 106-2014）对示例工程6根工程桩") for t in texts)
-    assert "本次低应变试验共检测6根工程桩，其中Ⅰ类桩5根，占所测桩数的83.33%，Ⅱ类桩1根，占所测桩数的16.67%。" in texts
+    assert "本次低应变试验共检测6根工程桩，其中 Ⅰ 类桩5根，占所测桩数的83.33%， Ⅱ 类桩1根，占所测桩数的16.67%。" in texts
     assert output.warnings == []
     assert output.notices == ["本机设置未配置封面 Logo，报告中保留灰色占位图", "本机设置未配置页眉 Logo，报告中保留灰色占位图"]
     assert doc.core_properties.title == "XX-DJJC-2026-001 检验检测报告"
@@ -222,7 +222,7 @@ def test_supplement_notice_and_text(tmp_path):
     assert output.notices[-1].startswith("出现Ⅲ类或Ⅳ类桩，还没有填写补充结论")
     project.supplement = "建议对JZ6桩进一步验证。"
     texts = body_texts(build(tmp_path, project).document)
-    assert sum(t.endswith("Ⅳ类桩1根，占所测桩数的16.67%。建议对JZ6桩进一步验证。") for t in texts) == 1
+    assert sum(t.endswith(" Ⅳ 类桩1根，占所测桩数的16.67%。建议对JZ6桩进一步验证。") for t in texts) == 1
     assert any(t.endswith("占抽检比例16.67%。建议对JZ6桩进一步验证。") for t in texts)
 
 
@@ -278,7 +278,7 @@ def test_write_report(tmp_path):
 
 
 def test_equipment_table_and_spaced_numerals(tmp_path):
-    """六、检测设备表“主机”改为“基桩低应变检测仪”；首页检测结论中罗马数字前后各一个空格（用户 2026-12-01 要求）。"""
+    """六、检测设备表“主机”改为“基桩低应变检测仪”；两处结论中罗马数字前后各一个空格（用户 2026-12-01 要求）。"""
     doc = build(tmp_path).document
     table = next(t for t in doc.tables if t.rows[0].cells[0].text.strip() == "检测设备")
     assert [c.text.strip() for c in table.rows[1].cells] == ["基桩低应变检测仪", "RSM-PRT(T)", "SB-001", "/"]
@@ -289,4 +289,4 @@ def test_equipment_table_and_spaced_numerals(tmp_path):
                for tc in (row.cells[0]._tc for row in table.rows))
     texts = body_texts(doc)
     assert any("其中 Ⅰ 类桩5根，占抽检比例83.33%， Ⅱ 类桩1根，占抽检比例16.67%。" in t for t in texts)
-    assert "本次低应变试验共检测6根工程桩，其中Ⅰ类桩5根，占所测桩数的83.33%，Ⅱ类桩1根，占所测桩数的16.67%。" in texts
+    assert "本次低应变试验共检测6根工程桩，其中 Ⅰ 类桩5根，占所测桩数的83.33%， Ⅱ 类桩1根，占所测桩数的16.67%。" in texts
