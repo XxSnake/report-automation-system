@@ -13,6 +13,8 @@ fail() {
   exit 1
 }
 
+[ -f pyproject.toml ] || fail "没有找到程序文件（pyproject.toml）。请在程序文件夹里双击“启动录入界面.command”，不要把它单独拷到别处。"
+
 # 1. 第一次运行：建虚拟环境（需要 Python 3.11 或更新版本）
 if [ ! -x ".venv/bin/python" ]; then
   echo "  第一次运行，正在准备运行环境（只需一次，约 1～2 分钟）……"

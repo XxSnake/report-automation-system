@@ -86,6 +86,8 @@ report-automation-system/
 ├── README.md
 ├── 启动录入界面.bat         Windows 双击启动（第一次自动安装并在桌面放快捷方式）
 ├── 启动录入界面.command     Mac 双击启动（同上）
+├── scripts/
+│   └── launcher_windows.ps1  Windows 启动的实际逻辑（由 .bat 调用，UTF-8 带 BOM）
 ├── pyproject.toml
 ├── docs/
 │   ├── design.md             本文档
@@ -199,3 +201,4 @@ report-automation-system/
 | 2026-12-01 | 有房间的面积档在界面上自动勾选且不能取消，保存时服务器端再自动补上 | 从源头避免报告生成时才报"有房间却没勾选" |
 | 2026-12-01 | 服务只监听 127.0.0.1，并核对 Host、拒绝 Origin 不是本站的提交 | 浏览器里打开的其他网站也能向 localhost 发请求（跨站提交、DNS 重绑定），会误删项目或读到数据 |
 | 2026-12-01 | 新增 `report.report_problems`：不生成文档，列出输出报告缺少的信息和 Logo 提示 | 预览页在导出前就能逐条列出问题并链接到对应页面，与 `build_report` 报的错误一致 |
+| 2026-12-01 | Windows 启动脚本 `.bat` 只含 ASCII 字符，逻辑和中文提示放在 `scripts/launcher_windows.ps1`（UTF-8 带 BOM）；启动脚本先检查是否在仓库文件夹里 | 用户实测：英文系统语言的 Windows 上，`.bat` 中的中文即使 `chcp 65001` 也会被 cmd 拆错；用户把 `.bat` 单独拷到桌面后，脚本在桌面建了 `.venv` 并安装失败 |
