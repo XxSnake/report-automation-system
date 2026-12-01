@@ -537,7 +537,6 @@ def params_values(params: dict[str, Params]) -> dict[str, str]:
             values[f"p-{key}-curve_date"] = fmt(p.curve_date)
         elif isinstance(p, GCParams):
             values[f"p-{key}-volume"] = fmt(p.volume_l)
-            values[f"p-{key}-nominal"] = fmt(p.nominal_volume_l)
             values[f"p-{key}-curve_date"] = fmt(p.curve_date)
             values[f"p-{key}-desorber_model"] = p.desorber.model
             values[f"p-{key}-desorber_serial"] = p.desorber.serial
@@ -562,7 +561,6 @@ def parse_params(f: FormReader) -> dict[str, Params]:
         else:
             params[p.key] = GCParams(
                 volume_l=f.decimal(f"{k}-volume", required=True, positive=True),
-                nominal_volume_l=f.decimal(f"{k}-nominal", required=True, positive=True),
                 curve_date=f.date(f"{k}-curve_date"),
                 instrument=instrument,
                 desorber=Instrument(f.text(f"{k}-desorber_model"), f.text(f"{k}-desorber_serial")),

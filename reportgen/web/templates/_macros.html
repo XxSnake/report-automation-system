@@ -31,7 +31,6 @@
       {{ input(k ~ "-serial", "可见分光光度计编号", values, errors, differs=differs) }}
     {% elif p.method == Method.GC %}
       {{ input(k ~ "-volume", "实际采样体积 V", values, errors, num=True, positive=True, unit="L", required=True, differs=differs) }}
-      {{ input(k ~ "-nominal", "名义体积", values, errors, num=True, positive=True, unit="L", required=True, hint="色谱工作站计算“报告含量”所用的体积（含义待确认）", differs=differs) }}
       {{ input(k ~ "-curve_date", "标准曲线日期", values, errors, type="date", differs=differs) }}
       {{ input(k ~ "-model", "气相色谱仪型号", values, errors, differs=differs) }}
       {{ input(k ~ "-serial", "气相色谱仪编号", values, errors, differs=differs) }}

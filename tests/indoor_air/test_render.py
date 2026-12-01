@@ -151,20 +151,24 @@ def test_gc_values_use_v0_consistently(wb_11, project_11):
     ws = wb_11.worksheets[3]  # 苯
     result = calc.calculate(project_11).pollutants["benzene"]
     detail = result.detail
-    assert ws["I10"].value == D("0.008") and ws["I12"].value == D("0.024")
-    assert ws["M12"].value == "标准状态浓度(mg/m3)"
+    assert ws["I10"].value == D("0.08") and ws["I12"].value == D("0.24")  # m0、mw（μg）
+    assert ws["D10"].value == "组分量m0(μg)" and ws["D12"].value == "组分量mw(μg)"
+    assert ws["M12"].value == "浓度Cw(mg/m3)"
+    assert (ws["D15"].value, ws["I15"].value, ws["L15"].value) == (
+        "样品组分量m(μg)", "样品浓度Cc(mg/m3)", "扣除室外后浓度(mg/m3)")
     assert float(ws["O12"].value) == pytest.approx(float(round_to(result.outdoor_value, 3)))  # 报告"室外"行
     assert float(ws["B16"].value) == pytest.approx(7.27)
     for i, p in enumerate(detail.points):
         r = 16 + i
-        assert float(ws[f"D{r}"].value) == pytest.approx(float(p.reported))
-        assert float(ws[f"I{r}"].value) == pytest.approx(float(round_to(p.actual, 3)))
+        assert ws[f"D{r}"].value == p.mass_ug  # 录入的组分量，原样显示
+        assert float(ws[f"I{r}"].value) == pytest.approx(float(round_to(p.std_conc, 3)))
         assert float(ws[f"L{r}"].value) == pytest.approx(float(round_to(p.final, 3)))
-        # 表上的"扣除室外含量" = 样品实际含量 × 10 / V0 − 室外标准状态浓度
-        assert p.final == p.actual * 10 / detail.v0 - detail.outdoor_std_conc
+        # 表上的关系：Cc = (m − m0)/V0，扣除室外后 = Cc − Cw
+        assert p.std_conc == (p.mass_ug - D("0.08")) / detail.v0
+        assert p.final == p.std_conc - detail.outdoor_std_conc
     room_cells = [float(ws[c].value) for c in ("O16", "O21", "O22")]
     assert room_cells == pytest.approx([float(round_to(v, 3)) for v in result.room_values])
-    assert "×10/V0" in ws["A27"].value and "附录D" in ws["A27"].value
+    assert "(m-m0)/V0" in ws["A27"].value and "附录D" in ws["A27"].value
     assert "附录E" in wb_11.worksheets[6]["A27"].value  # TVOC
 
 

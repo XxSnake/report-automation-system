@@ -23,7 +23,7 @@
         <span class="muted">
           {% if p.method == Method.RADON %}录入测氡仪读出的实测浓度（{{ p.unit }}）
           {% elif p.method == Method.SPECTRO %}录入吸光度 A
-          {% else %}录入色谱工作站的“报告含量”（mg/m³）{% if p.key == 'tvoc' %}，TVOC 录入总量{% endif %}
+          {% else %}录入色谱工作站给出的组分量（μg）{% if p.key == 'tvoc' %}，TVOC 录入总量{% endif %}
           {% endif %}
         </span>
       </div>
@@ -39,8 +39,8 @@
 
     {% if p.method != Method.RADON %}
     <div class="blank-outdoor">
-      {{ input("bo-" ~ p.key ~ "-blank", "空白样品" ~ ("吸光度 Ak" if p.method == Method.SPECTRO else "报告含量"), values, errors, num=True) }}
-      {{ input("bo-" ~ p.key ~ "-outdoor", "室外样品" ~ ("吸光度 Aw" if p.method == Method.SPECTRO else "报告含量"), values, errors, num=True) }}
+      {{ input("bo-" ~ p.key ~ "-blank", "空白样品" ~ ("吸光度 Ak" if p.method == Method.SPECTRO else "组分量 m0（μg）"), values, errors, num=True) }}
+      {{ input("bo-" ~ p.key ~ "-outdoor", "室外样品" ~ ("吸光度 Aw" if p.method == Method.SPECTRO else "组分量 mw（μg）"), values, errors, num=True) }}
       {% if p.method == Method.GC %}
         {% set g = chrom_groups[p.key] %}
         {% if p.key == 'benzene' or p.key == 'tvoc' %}

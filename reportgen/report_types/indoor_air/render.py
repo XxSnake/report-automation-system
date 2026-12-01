@@ -176,43 +176,47 @@ def _fill_gc(
     groups: list[tuple[int, int]],
 ) -> None:
     detail: GCResult = pr.detail
-    params: GCParams = project.params[pr.pollutant.key]
     bo: GCBlankOutdoor = project.blank_outdoor[pr.pollutant.key]
     env = project.environment
     _put_input(ws["D9"], env.temp_c)
     _put_input(ws["N9"], env.pressure_kpa)
-    _put_input(ws["I10"], bo.blank)  # 空白样品报告含量
-    _put_input(ws["I12"], bo.outdoor)  # 室外样品报告含量
-    # 室外样品一栏改为标准状态浓度（= 报告"室外"行取值），见 indoor-air.md §5.1
-    ws["M12"] = "标准状态浓度(mg/m3)"
-    _put_calc(ws["O12"], detail.outdoor_std_conc, _CONC_GC)
+    # 栏目按“录入组分量（μg）→ 用 V0 换算浓度”改写（indoor-air.md §5.1）
+    ws["D10"] = "组分量m0(μg)"
+    _put_input(ws["I10"], bo.blank)  # 空白（未采样管）组分量 m0
+    ws["D12"] = "组分量mw(μg)"
+    _put_input(ws["I12"], bo.outdoor)  # 室外样品组分量 mw
+    ws["M12"] = "浓度Cw(mg/m3)"  # 格子窄，完整含义见“计算过程说明”（3）
+    _put_calc(ws["O12"], detail.outdoor_std_conc, _CONC_GC)  # Cw = (mw − m0)/V0（= 报告“室外”行）
+    ws["D14"] = "计算结果"
+    ws["D15"] = "样品组分量m(μg)"
+    ws["I15"] = "样品浓度Cc(mg/m3)"
+    ws["L15"] = "扣除室外后浓度(mg/m3)"
     for i, (point, p) in enumerate(zip(result.points, detail.points)):
         r = layout.first_row + i
         ws[f"A{r}"] = point.number
         _put_calc(ws[f"B{r}"], detail.v0)  # V0
-        _put_input(ws[f"D{r}"], p.reported)  # 样品报告含量
-        _put_calc(ws[f"I{r}"], p.actual, _CONC_GC)  # 样品实际含量（名义体积下）
-        _put_calc(ws[f"L{r}"], p.final, _CONC_GC)  # 扣除室外含量（标准状态，= 报告取值）
+        _put_input(ws[f"D{r}"], p.mass_ug)  # 样品组分量 m
+        _put_calc(ws[f"I{r}"], p.std_conc, _CONC_GC)  # Cc = (m − m0)/V0
+        _put_calc(ws[f"L{r}"], p.final, _CONC_GC)  # Cc − Cw（= 报告取值）
     _fill_averages(ws, layout, pr, groups, _CONC_GC)
 
     explain_row = layout.first_row + len(result.points)
-    ws[f"A{explain_row}"] = gc_explanation(pr.pollutant, params.nominal_volume_l)
-    # 说明由原来的 4 行增加到 6 行：合并区域（4 行）加高，避免文字被截断
+    ws[f"A{explain_row}"] = gc_explanation(pr.pollutant)
     for r in range(explain_row, explain_row + _EXPLAIN_ROWS):
         ws.row_dimensions[r].height = _EXPLAIN_ROW_HEIGHT
 
 
-def gc_explanation(pollutant: Pollutant, nominal_volume_l: Decimal) -> str:
-    """色谱表"计算过程说明"：按 GB 50325-2020 附录 D/E 用 V0 计算后的写法。"""
-    source = "TVOC含量" if pollutant.key == "tvoc" else "苯、甲苯、二甲苯含量"
-    appendix = "E" if pollutant.key == "tvoc" else "D"
-    vn = _plain(nominal_volume_l)
+def gc_explanation(pollutant: Pollutant) -> str:
+    """色谱表"计算过程说明"：GB 50325-2020 附录 D（苯系物）/ 附录 E（TVOC）。"""
+    tvoc = pollutant.key == "tvoc"
+    source = "TVOC总量" if tvoc else f"{pollutant.name}的量"
+    appendix = "E" if tvoc else "D"
     return (
         "计算过程说明：\n"
-        f"（1）报告含量(mg/m3)：见所附色谱分析报告中“{source}”（按采样体积{vn}L计）；\n"
-        "（2）样品实际含量(mg/m3)=样品报告含量-空白样品报告含量；\n"
-        f"（3）室外样品标准状态浓度(mg/m3)=室外样品实际含量×{vn}/V0；\n"
-        f"（4）扣除室外含量(mg/m3)=样品实际含量×{vn}/V0-室外样品标准状态浓度；\n"
+        f"（1）组分量(μg)：见所附色谱分析报告中{source}；m0为未采样管（空白）组分量，mw为室外样品组分量；\n"
+        "（2）样品浓度Cc(mg/m3)=(m-m0)/V0；\n"
+        "（3）室外样品标准状态浓度Cw(mg/m3)=(mw-m0)/V0；\n"
+        "（4）扣除室外后浓度(mg/m3)=Cc-Cw；\n"
         f"注：V0为标准采样体积(L)，按GB 50325-2020附录{appendix}换算到标准状态。"
     )
 
@@ -347,11 +351,6 @@ def _put_input(cell, value: Decimal | None) -> None:
         cell.value = value
     else:
         cell.value = round_to(value, decimals)
-
-
-def _plain(d: Decimal) -> str:
-    """10 → "10"，9.50 → "9.5"。"""
-    return format(d.normalize(), "f")
 
 
 # ---------------------------------------------------------------- 按测点数调整行

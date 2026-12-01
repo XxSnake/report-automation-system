@@ -85,51 +85,42 @@ def calc_spectro(inp: SpectroInput) -> SpectroResult:
 class GCInput:
     """苯系物、TVOC 原始记录的录入项。
 
-    色谱工作站给出的“报告含量”(mg/m³) 是按名义采样体积（10 L）算好的浓度。
-    按 GB 50325-2020 附录 D/E，先还原为组分质量 m = 报告含量 × 名义体积（mg/m³ 即 μg/L），
-    再除以实际采样体积换算到标准状态的 V0：Cc = (m − m0) / V0。
+    色谱工作站给出的是样品管中组分的质量（μg），TVOC 为总量（用户 2026-12-01 确认）。
+    按 GB 50325-2020 附录 D（苯系物）/ 附录 E（TVOC）：C = (m − m0) / V，并换算到标准状态，
+    即 Cc = (m − m0) / V0，V0 为标准状态采样体积（μg/L 即 mg/m³）。
     """
 
-    blank_reported: Decimal  # 空白样品报告含量
-    outdoor_reported: Decimal  # 室外样品报告含量
-    sample_reported: list[Decimal]  # 各测点样品报告含量
+    blank_ug: Decimal  # 空白（未采样管）组分量 m0，μg
+    outdoor_ug: Decimal  # 室外样品组分量 mw，μg
+    sample_ug: list[Decimal]  # 各测点样品组分量 m，μg
     temp_c: Decimal
     pressure_kpa: Decimal
-    volume_l: Decimal = Decimal(10)  # 实际采样体积
-    nominal_volume_l: Decimal = Decimal(10)  # 工作站计算报告含量时所用的体积
+    volume_l: Decimal = Decimal(10)  # 实际采样体积 V
 
 
 @dataclass(frozen=True)
 class GCPoint:
-    reported: Decimal  # 样品报告含量
-    actual: Decimal  # 样品实际含量 = 报告含量 − 空白（名义体积下）
-    net: Decimal  # 扣除室外含量 = 实际含量 − 室外实际含量（名义体积下）
-    mass_ug: Decimal  # 扣除空白后的组分质量 m − m0
+    mass_ug: Decimal  # 样品组分量 m（录入值）
     std_conc: Decimal  # 标准状态浓度 Cc = (m − m0) / V0
-    final: Decimal  # 报告取值 = Cc − 室外 Cc
+    final: Decimal  # 报告取值 = Cc − 室外 Cw
 
 
 @dataclass(frozen=True)
 class GCResult:
     v0: Decimal
-    outdoor_actual: Decimal  # 室外样品实际含量（名义体积下）
-    outdoor_std_conc: Decimal  # 室外标准状态浓度（报告“室外”行取值）
+    outdoor_std_conc: Decimal  # 室外标准状态浓度 Cw = (mw − m0) / V0（报告“室外”行取值）
     points: list[GCPoint]
 
 
 def calc_gc(inp: GCInput) -> GCResult:
-    blank = to_decimal(inp.blank_reported)
-    nominal = to_decimal(inp.nominal_volume_l)
+    m0 = to_decimal(inp.blank_ug)
     v0 = standard_volume(inp.volume_l, inp.temp_c, inp.pressure_kpa)
-    outdoor_actual = to_decimal(inp.outdoor_reported) - blank
-    outdoor_std = outdoor_actual * nominal / v0
+    outdoor_std = (to_decimal(inp.outdoor_ug) - m0) / v0
     points = []
-    for reported in map(to_decimal, inp.sample_reported):
-        actual = reported - blank
-        mass = actual * nominal
-        std_conc = mass / v0
-        points.append(GCPoint(reported, actual, actual - outdoor_actual, mass, std_conc, std_conc - outdoor_std))
-    return GCResult(v0, outdoor_actual, outdoor_std, points)
+    for m in map(to_decimal, inp.sample_ug):
+        std_conc = (m - m0) / v0
+        points.append(GCPoint(m, std_conc, std_conc - outdoor_std))
+    return GCResult(v0, outdoor_std, points)
 
 
 # ---------------------------------------------------------------- 氡
@@ -202,13 +193,12 @@ def calculate(project: IndoorAirProject) -> ProjectResult:
             bo = project.blank_outdoor[pollutant.key]
             detail = calc_gc(
                 GCInput(
-                    blank_reported=bo.blank,
-                    outdoor_reported=bo.outdoor,
-                    sample_reported=samples,
+                    blank_ug=bo.blank,
+                    outdoor_ug=bo.outdoor,
+                    sample_ug=samples,
                     temp_c=env.temp_c,
                     pressure_kpa=env.pressure_kpa,
                     volume_l=params.volume_l,
-                    nominal_volume_l=params.nominal_volume_l,
                 )
             )
             values, outdoor = [p.final for p in detail.points], detail.outdoor_std_conc

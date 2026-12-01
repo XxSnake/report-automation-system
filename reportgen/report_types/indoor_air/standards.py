@@ -22,7 +22,7 @@ class BuildingClass(Enum):
 class Method(Enum):
     RADON = "radon"  # 测氡仪直读
     SPECTRO = "spectro"  # 分光光度法：录入吸光度
-    GC = "gc"  # 气相色谱法：录入工作站报告含量
+    GC = "gc"  # 气相色谱法：录入工作站给出的组分量（μg）
 
 
 @dataclass(frozen=True)
