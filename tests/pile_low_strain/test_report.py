@@ -272,7 +272,7 @@ def test_multi_day_dates_in_report(tmp_path):
 def test_write_report(tmp_path):
     project = make_project(tmp_path)
     out = report.write_report(project, models.load_inputs(project, tmp_path), make_settings(), tmp_path / "output", tmp_path)
-    assert out.path.name == "XX-DJJC-2026-001_检验检测报告.docx"
+    assert out.path.name == "XX-DJJC-2026-001.docx"
     reopened = docx.Document(str(out.path))
     assert len(list(reopened.element.body.iter(qn("a:blip")))) >= 6
 

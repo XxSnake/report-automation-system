@@ -73,9 +73,10 @@ _COVER_BLANKS_PER_LINE = 2  # 一行名称（14 磅、1.5 倍行距）约等于 
 
 
 def report_filename(project: IndoorAirProject) -> str:
-    """输出文件名：报告编号（模拟项目带 MN- 前缀）+ 检验检测报告。"""
+    """输出文件名：就是报告编号（模拟项目带 MN- 前缀），如 XX-KQHJ-2026-022.docx（用户 2026-12-01 要求；
+    原始记录表的文件名不变）。没填报告编号时用项目编号。"""
     stem = project.output_report_no if project.info.report_no else project.id
-    return wr.safe_filename(stem) + "_检验检测报告.docx"
+    return wr.safe_filename(stem) + ".docx"
 
 
 def report_instruments(settings: Settings) -> dict[str, str]:

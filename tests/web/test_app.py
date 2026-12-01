@@ -173,12 +173,12 @@ def test_full_flow_enter_sample_and_export(client, dirs):
     assert "示例检测有限公司" in text or "示例检测有限公司" in "".join(
         c.text for t in doc.tables for row in t.rows for c in row.cells
     )
-    assert (output / "XX-KQHJ-SN2026-001_检验检测报告.docx").is_file()
+    assert (output / "XX-KQHJ-SN2026-001.docx").is_file()
 
     r = client.get(f"/indoor-air/{project_id}/export/zip")
     assert r.status_code == 200
     names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
-    assert names == ["XX-KQHJ-SN2026-001_原始记录表.xlsx", "XX-KQHJ-SN2026-001_检验检测报告.docx"]
+    assert names == ["XX-KQHJ-SN2026-001_原始记录表.xlsx", "XX-KQHJ-SN2026-001.docx"]
     assert (output / "XX-KQHJ-SN2026-001_原始记录表与报告.zip").is_file()
 
 

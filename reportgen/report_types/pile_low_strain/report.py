@@ -59,8 +59,9 @@ RESULT_COLUMNS = ("序号", "桩号", "测试日期", "桩长(m)", "桩径(mm)",
 
 
 def report_filename(project: PileProject) -> str:
+    """输出文件名：就是报告编号，如 XX-DJJC-2026-001.docx（用户 2026-12-01 要求）。没填报告编号时用项目编号。"""
     stem = project.info.report_no or project.id
-    return wr.safe_filename(stem) + "_检验检测报告.docx"
+    return wr.safe_filename(stem) + ".docx"
 
 
 def report_problems(
