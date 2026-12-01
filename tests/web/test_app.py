@@ -588,3 +588,18 @@ def test_web_uses_program_folder_by_default():
     assert (PROJECT_ROOT / "pyproject.toml").is_file()
     assert DEFAULT_DATA_DIR == PROJECT_ROOT / "data" and DEFAULT_DATA_DIR.is_absolute()
     assert DEFAULT_OUTPUT_DIR == PROJECT_ROOT / "output"
+
+
+def test_data_page_is_one_grid(client, dirs):
+    """检测数据页：一张总表。列为 7 个检测项目；行为空白、室外、各测点；输入框名称与保存格式不变。"""
+    project_id = new_project(client)
+    project = make_project()
+    client.post(f"/indoor-air/{project_id}/rooms", data=rooms_form(project))
+    html = client.get(f"/indoor-air/{project_id}/data").text
+    assert 'id="data-grid"' in html and "data-tab" not in html
+    for p in POLLUTANTS:
+        assert f'name="r-0-{p.key}-0"' in html
+    assert 'name="bo-formaldehyde-blank"' in html and 'name="bo-tvoc-outdoor"' in html
+    assert 'name="bo-radon-blank"' not in html  # 氡没有空白、室外
+    assert '<td class="g-no">12</td>' in html  # 室外样品编号 = 测点数 + 1
+    assert html.count('data-point') == 11 * len(POLLUTANTS)

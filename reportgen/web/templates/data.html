@@ -8,84 +8,90 @@
 {% else %}
 <form method="post" data-track autocomplete="off" id="data-form">
   <input type="hidden" name="layout" value="{{ layout }}">
-  <input type="hidden" name="tab" value="" id="current-tab">
-  <div class="tabs" role="tablist">
-    {% for p in pollutants %}
-    <button type="button" class="tab" data-tab="{{ p.key }}" role="tab">{{ p.name }}<span class="tab-status"></span></button>
-    {% endfor %}
+  {% if errors %}<div class="flash flash-error">有 {{ errors | length }} 处格式不对（红框），把鼠标停在红框上可以看到原因。请修改后再保存。</div>{% endif %}
+
+  <div class="data-top">
+    <fieldset class="card chrom-ids">
+      <legend>谱图编号 <small>可留空，手写</small></legend>
+      {% for g in ("btex", "tvoc") %}
+      <div class="chrom-row">
+        <span class="chrom-name">{{ chrom_names[g] }}{% if g == "btex" %}<small>（苯、甲苯、二甲苯共用）</small>{% endif %}</span>
+        {{ input("chrom-" ~ g ~ "-blank", "空白", values, errors) }}
+        {{ input("chrom-" ~ g ~ "-outdoor", "室外", values, errors) }}
+      </div>
+      {% endfor %}
+    </fieldset>
+    <div class="card data-help">
+      <strong>从原始记录表复制粘贴</strong>
+      <p class="hint">在原始记录表里选中一个项目的测点读数（一列），复制后点下表中该项目“测点 1”的格子，按 Ctrl+V，
+        会从这一格往下依次填入；一次选几列也可以，依次向右填。合并单元格带出的空列会自动忽略。
+        空白、室外读数在表格最上面两行。回车或 ↑ ↓ 在上下格之间移动。</p>
+      <div class="fill-tool">
+        批量填充：<input type="text" class="fill-value num-input" data-num inputmode="decimal" placeholder="数值">
+        填到 <select class="fill-col">{% for p in pollutants %}<option value="{{ loop.index0 }}">{{ p.name }}</option>{% endfor %}</select>
+        <button type="button" class="btn btn-small" data-fill>全部测点</button>
+        <button type="button" class="btn btn-small" data-clear>清空这一列测点</button>
+      </div>
+    </div>
   </div>
 
-  {% for p in pollutants %}
-  <section class="tab-panel" data-panel="{{ p.key }}" hidden>
-    <div class="panel-head">
-      <div class="panel-title">
-        <h2>{{ p.name }}</h2>
-        <span class="muted">
-          {% if p.method == Method.RADON %}录入测氡仪读出的实测浓度（{{ p.unit }}）
-          {% elif p.method == Method.SPECTRO %}录入吸光度 A
-          {% else %}录入色谱工作站给出的组分量（μg）{% if p.key == 'tvoc' %}，TVOC 录入总量{% endif %}
+  <div class="grid-wrap">
+  <table class="grid" id="data-grid">
+    <thead>
+      <tr>
+        <th class="g-no">测点</th>
+        <th class="g-label">采样位置</th>
+        {% for p in pollutants %}
+        <th class="g-col" data-col="{{ loop.index0 }}">{{ p.name }}
+          <small>{% if p.method == Method.RADON %}{{ p.unit }}{% elif p.method == Method.SPECTRO %}吸光度{% else %}组分量 μg{% endif %}</small>
+          <span class="col-status"></span>
+        </th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for kind, label in (("blank", "空白"), ("outdoor", "室外")) %}
+      <tr class="g-ref{% if kind == 'outdoor' %} g-ref-last{% endif %}">
+        <td class="g-no">{{ "0" if kind == "blank" else outdoor_number }}</td>
+        <td class="g-label">{{ label }}样品</td>
+        {% for p in pollutants %}
+          {% if p.method == Method.RADON %}
+          <td class="g-na">/</td>
+          {% else %}
+          {% set name = "bo-" ~ p.key ~ "-" ~ kind %}
+          <td class="{% if errors.get(name) %}has-error{% endif %}"><input name="{{ name }}" value="{{ values.get(name, '') }}" class="num-input g-cell" data-num data-col="{{ loop.index0 }}" inputmode="decimal" title="{{ errors.get(name, '') }}"></td>
           {% endif %}
-        </span>
-      </div>
-      <div class="tools">
-        <label class="fill-tool">批量填充
-          <input type="text" class="fill-value num-input" data-num inputmode="decimal" placeholder="数值">
-        </label>
-        <button type="button" class="btn btn-small" data-fill="{{ p.key }}">填到本项目全部测点</button>
-        <button type="button" class="btn btn-small" data-clear="{{ p.key }}">清空</button>
-      </div>
-    </div>
-    <p class="hint">可以从 Excel 复制一列数字，点一个测点输入框后粘贴（Ctrl+V），会从这个测点开始依次往下填。</p>
-
-    {% if p.method != Method.RADON %}
-    <div class="blank-outdoor">
-      {{ input("bo-" ~ p.key ~ "-blank", "空白样品" ~ ("吸光度 Ak" if p.method == Method.SPECTRO else "组分量 m0（μg）"), values, errors, num=True) }}
-      {{ input("bo-" ~ p.key ~ "-outdoor", "室外样品" ~ ("吸光度 Aw" if p.method == Method.SPECTRO else "组分量 mw（μg）"), values, errors, num=True) }}
-      {% if p.method == Method.GC %}
-        {% set g = chrom_groups[p.key] %}
-        {% if p.key == 'benzene' or p.key == 'tvoc' %}
-          {{ input("chrom-" ~ g ~ "-blank", chrom_names[g] ~ "空白谱图编号", values, errors, hint="可留空，手写" ) }}
-          {{ input("chrom-" ~ g ~ "-outdoor", chrom_names[g] ~ "室外谱图编号", values, errors) }}
-          {% if p.key == 'benzene' %}<p class="hint chrom-note">苯、甲苯、二甲苯共用这组谱图编号。</p>{% endif %}
-        {% else %}
-          <p class="hint chrom-note">谱图编号与苯共用（苯系物一张谱图），在“苯”页签填写：
-            空白 <b>{{ values.get("chrom-btex-blank") or "未填" }}</b>，室外 <b>{{ values.get("chrom-btex-outdoor") or "未填" }}</b></p>
-        {% endif %}
-      {% endif %}
-    </div>
-    {% endif %}
-
-    <div class="room-groups">
-    {% for room in rooms %}
-      <div class="room-group">
-        <div class="room-group-head">
-          <b>{{ room.name }}</b>
-          {% if room.count %}<span class="muted">{{ room.count }} 个测点</span>{% endif %}
-          {% if room.count and room.stored.get(p.key) and room.stored[p.key] != room.count %}
-            <span class="warn">原来录入了 {{ room.stored[p.key] }} 个读数，现在布点 {{ room.count }} 个，保存时只保留前 {{ room.count }} 个</span>
-          {% endif %}
-        </div>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+      {% for room in rooms %}
         {% if room.count %}
-        <table class="points">
+          {% set room_loop = loop %}
           {% for number, label in room.points %}
-          {% set name = "r-" ~ room.index ~ "-" ~ p.key ~ "-" ~ loop.index0 %}
-          <tr class="{% if errors.get(name) %}has-error{% endif %}">
-            <td class="pt-no">{{ number }}</td>
-            <td class="pt-label">{{ label }}</td>
-            <td><input name="{{ name }}" value="{{ values.get(name, '') }}" class="num-input" data-num data-point inputmode="decimal"><span class="msg">{{ errors.get(name, '') }}</span></td>
+          {% set j = loop.index0 %}
+          <tr class="g-point{% if loop.first %} room-start{% endif %}">
+            <td class="g-no">{{ number }}</td>
+            <td class="g-label">{{ label }}</td>
+            {% for p in pollutants %}
+            {% set name = "r-" ~ room.index ~ "-" ~ p.key ~ "-" ~ j %}
+            <td class="{% if errors.get(name) %}has-error{% endif %}"><input name="{{ name }}" value="{{ values.get(name, '') }}" class="num-input g-cell" data-num data-point data-col="{{ loop.index0 }}" inputmode="decimal" title="{{ errors.get(name, '') }}"></td>
+            {% endfor %}
           </tr>
           {% endfor %}
-        </table>
+          {% set changed = [] %}
+          {% for p in pollutants %}{% if room.stored.get(p.key) and room.stored[p.key] != room.count %}{% set _ = changed.append(p.name ~ "原来录入了 " ~ room.stored[p.key] ~ " 个") %}{% endif %}{% endfor %}
+          {% if changed %}
+          <tr class="g-note"><td colspan="{{ pollutants | length + 2 }}" class="warn">{{ room.name }}：现在布点 {{ room.count }} 个，{{ changed | join("，") }}读数，保存时只保留前 {{ room.count }} 个</td></tr>
+          {% endif %}
         {% else %}
-          <p class="warn">点数未确定：{{ room.message }}。请先到<a href="{{ base }}/rooms">房间布点</a>页补全。</p>
+          <tr class="g-note room-start"><td colspan="{{ pollutants | length + 2 }}" class="warn">{{ room.name }}：点数未确定（{{ room.message }}）。请先到<a href="{{ base }}/rooms">房间布点</a>页补全。</td></tr>
         {% endif %}
-      </div>
-    {% endfor %}
-    </div>
-  </section>
-  {% endfor %}
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
 
-  {% call save_bar("保存全部检测数据") %}<span class="muted">（全部页签一起保存）</span>{% endcall %}
+  {% call save_bar("保存全部检测数据") %}{% endcall %}
 </form>
 {% endif %}
 {% endblock %}

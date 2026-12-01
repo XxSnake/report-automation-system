@@ -449,6 +449,7 @@ def data_values(project: IndoorAirProject) -> dict[str, str]:
 
 
 def _data_page(request, project, values, errors, messages=None, status_code=200):
+    rooms = _data_rooms(project)
     return project_page(
         request,
         project,
@@ -458,12 +459,13 @@ def _data_page(request, project, values, errors, messages=None, status_code=200)
         values=values,
         errors=errors,
         messages=messages or [],
-        rooms=_data_rooms(project),
+        rooms=rooms,
         pollutants=POLLUTANTS,
         Method=Method,
         chrom_groups=CHROMATOGRAM_GROUPS,
         chrom_names=CHROMATOGRAM_NAMES,
         layout=_layout_signature(project.rooms),
+        outdoor_number=sum(len(r.points) for r in rooms) + 1,  # 室外样品编号 = 测点数 + 1（与原始记录表一致）
     )
 
 
