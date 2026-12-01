@@ -26,6 +26,8 @@
       {% for name, label in company_fields %}
         {{ input(name, label, values, errors, wide=True) }}
       {% endfor %}
+      {{ input("report_no_prefix", "报告编号前缀", values, errors, wide=True, placeholder="如 XX-KQHJ-",
+         hint="室内空气检测报告编号的固定部分（含末尾的“-”）。录入项目时只填后面的年份和序号，如 2026-022") }}
     </fieldset>
 
     <div>

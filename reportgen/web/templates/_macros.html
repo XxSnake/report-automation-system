@@ -1,8 +1,9 @@
 {# 输入框：values / errors 的键为输入框 name。num=True 时浏览器端即时检查数字格式 #}
-{% macro input(name, label, values, errors, type="text", num=False, positive=False, hint="", unit="", required=False, wide=False, placeholder="", differs=None) -%}
+{% macro input(name, label, values, errors, type="text", num=False, positive=False, hint="", unit="", required=False, wide=False, placeholder="", differs=None, prefix="") -%}
 <label class="field {% if wide %}wide{% endif %} {% if errors.get(name) %}has-error{% endif %} {% if differs and name in differs %}differs{% endif %}">
   <span class="label">{{ label }}{% if required %}<em class="req">*</em>{% endif %}</span>
   <span class="control">
+    {% if prefix %}<span class="unit prefix">{{ prefix }}</span>{% endif %}
     <input name="{{ name }}" type="{{ type }}" value="{{ values.get(name, '') }}"
       {% if num %}data-num inputmode="decimal" autocomplete="off"{% endif %}
       {% if positive %}data-positive{% endif %}

@@ -225,10 +225,10 @@ def open_project(project_id: str):
 # ---------------------------------------------------------------- 项目信息
 
 
-def info_values(project: IndoorAirProject) -> dict[str, str]:
+def info_values(project: IndoorAirProject, prefix: str = "") -> dict[str, str]:
     info = project.info
     values = {
-        "report_no": info.report_no,
+        "report_no": models.split_report_no(prefix, info.report_no),  # 录入框只显示前缀后面的部分
         "project_name": info.project_name,
         "project_address": info.project_address,
         "client": info.client,
@@ -255,13 +255,14 @@ def _info_page(request, project, values, errors, status_code=200):
         values=values,
         errors=errors,
         participant_roles=PARTICIPANT_ROLES,
+        report_no_prefix=models.report_no_prefix(settings_of(request)),
     )
 
 
 @router.get(PREFIX + "/{project_id}/info")
 def info_page(request: Request, project_id: str):
     project = load_project(request, project_id)
-    return _info_page(request, project, info_values(project), {})
+    return _info_page(request, project, info_values(project, models.report_no_prefix(settings_of(request))), {})
 
 
 @router.post(PREFIX + "/{project_id}/info")
@@ -278,7 +279,7 @@ async def save_info(request: Request, project_id: str):
     if f.errors:
         return _info_page(request, project, f.raw(), f.errors, status_code=400)
 
-    info.report_no = f.text("report_no")
+    info.report_no = models.join_report_no(models.report_no_prefix(settings_of(request)), f.text("report_no"))
     info.project_name = f.text("project_name")
     info.project_address = f.text("project_address")
     info.client = f.text("client")

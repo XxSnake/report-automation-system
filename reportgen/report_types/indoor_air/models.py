@@ -149,6 +149,31 @@ def default_params(settings: Settings | None = None) -> dict[str, Params]:
     return params
 
 
+def report_no_prefix(settings: Settings) -> str:
+    """报告编号的固定前缀（本机设置，如“XX-KQHJ-”）。前缀含公司代号，只能放在本机设置里。"""
+    return str(settings.report_types.get(REPORT_TYPE, {}).get("report_no_prefix", "")).strip()
+
+
+def set_report_no_prefix(settings: Settings, prefix: str) -> None:
+    settings.section(REPORT_TYPE)["report_no_prefix"] = prefix.strip()
+
+
+def join_report_no(prefix: str, suffix: str) -> str:
+    """录入的“年份-编号”（如 2026-022）加上固定前缀得到完整报告编号。
+    已经带前缀的（录入了完整编号）不重复加；没填写时为空。"""
+    suffix = suffix.strip()
+    if not suffix or not prefix or suffix.startswith(prefix):
+        return suffix
+    return prefix + suffix
+
+
+def split_report_no(prefix: str, report_no: str) -> str:
+    """完整报告编号 → 录入框里显示的部分（去掉固定前缀）；不以前缀开头的原样显示。"""
+    if prefix and report_no.startswith(prefix):
+        return report_no[len(prefix):]
+    return report_no
+
+
 def fill_from_settings(project: IndoorAirProject, settings: Settings) -> bool:
     """项目中没填的仪器型号、编号（含热解析仪）和标准曲线日期，用本机设置的默认值补上（就地修改）。
 
