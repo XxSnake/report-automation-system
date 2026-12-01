@@ -28,6 +28,7 @@ from docx.image.exceptions import UnrecognizedImageError
 from docx.oxml import parse_xml
 from docx.oxml.ns import qn
 from docx.parts.hdrftr import FooterPart, HeaderPart
+from docx.enum.text import WD_TAB_ALIGNMENT
 from docx.shared import Emu, Twips
 from docx.text.paragraph import Paragraph
 from lxml import etree
@@ -58,13 +59,14 @@ _PROJECT_INSTRUMENTS: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ("serial_radon", "测氡仪", ("radon",), "instrument"),
 )
 
-# 封面"工程名称"两行下划线：名称从"工程名称："之后开始（距版心左边 1396 + 5 字 × 280 缇），
-# 下划线用带下划线的制表符画到固定位置（与"检测类别"一行的下划线右端对齐）
-_COVER_NAME_START = 1396 + 1400  # 缇
-_COVER_NAME_TAB = 8180  # 缇
+# 封面"工程名称""委托单位""检测类别"三栏：标签从版心左边 1400 缇开始，值从标签（5 个四号字）之后开始，
+# 下划线用带下划线的制表符画到同一个右端，三栏（含换行）的下划线起止都对齐（用户 2026-12-01 要求）。
+_COVER_LABEL_START = 1400  # 缇
 _COVER_CHAR_TWIPS = 280  # 四号字（14 磅）一个汉字宽
-_COVER_LINE_EM = (_COVER_NAME_TAB - _COVER_NAME_START) / _COVER_CHAR_TWIPS - 0.7  # 每行可容纳的汉字数，留一点余量
-_COVER_MIN_LINES = 2  # 模板为两行；名称更长时增加行，并去掉封面下方同样高度的空行
+_COVER_VALUE_START = _COVER_LABEL_START + 5 * _COVER_CHAR_TWIPS  # "工程名称：" 5 个字之后
+_COVER_LINE_END = 8400  # 缇；"民用建筑工程室内环境空气污染物浓度检测"（19 字）放得下，不换行
+_COVER_LINE_EM = (_COVER_LINE_END - _COVER_VALUE_START) / _COVER_CHAR_TWIPS - 0.7  # 每行可容纳的汉字数，留一点余量
+_COVER_TEMPLATE_LINES = 4  # 模板中三栏共 4 行（工程名称 2 行）；行数变化时增减封面下方的空行，封面总高度不变
 _COVER_BLANKS_PER_LINE = 2  # 一行名称（14 磅、1.5 倍行距）约等于 2 个空段落（10.5 磅）
 
 W_P, W_R, W_T, W_TC, W_TR, W_TBL = (qn(f"w:{t}") for t in ("p", "r", "t", "tc", "tr", "tbl"))
@@ -161,8 +163,9 @@ def build_report(
 
     doc = docx.Document(str(template))
     body = doc.element.body
-    _fill_cover_name(body, project.info.project_name)
+    _fill_cover(body, project.info.project_name, project.info.client)
     _fix_template(body, building_class)
+    _fill_signature(body)
     _fill_sampling_table(_table_starting_with(body, "抽样数量"), summary, len(result.points))
     _fill_result_table(_table_starting_with(body, "测点编号"), project, result)
 
@@ -172,6 +175,7 @@ def build_report(
             _replace_placeholders(p, values)
     header = doc.sections[0].header.part
     _use_numpages(header.element)
+    _remove_cover_header_line(doc)
     for key, path in logos.items():
         _replace_logo(doc.part if key == "cover_logo" else header, path)
     if project.simulated:
@@ -371,6 +375,12 @@ def _paragraph(body: etree._Element, predicate, what: str) -> etree._Element:
 # ---------------------------------------------------------------- 模板中的固定修正
 
 
+STATEMENT_6 = (
+    "本检验检测报告所涉及的现场抽样、采样及检测工作，由本公司按照委托要求和适用的检测标准实施，"
+    "检测点位、数量及检测结果以本报告所列内容为准。本检验检测结果仅对本次检测时所抽检房间的室内环境状况负责。"
+)
+
+
 def _fix_template(body: etree._Element, building_class: BuildingClass) -> None:
     label = building_class.label  # "Ⅰ类" / "Ⅱ类"
     replacements = [
@@ -380,27 +390,37 @@ def _fix_template(body: etree._Element, building_class: BuildingClass) -> None:
         # 原报告的已知问题（indoor-air.md §5）
         (lambda t: "靛粉蓝" in t, "靛粉蓝", "靛酚蓝", "氨的检测方法"),
         (lambda t: t.strip() == "（此页以下正文）", "（此页以下正文）", "（此页以下无正文）", "末页结束语"),
+        # 检测依据去掉 GB/T16129-1995（用户 2026-12-01 要求）：第 3 页表格；第 4 页列表见下
+        (lambda t: t.startswith("GB50325-2020、T/CECS 569-2019"), "、GB/T16129-1995", "", "第 3 页检测依据"),
+        (lambda t: t.strip().startswith("5.") and "设计图纸及相关技术资料" in t, "5.", "4.", "第 4 页检测依据序号"),
+        # 声明（用户 2026-12-01 确定的写法）
+        (lambda t: t.startswith("1.本检验检测报告无我公司"), "“检验检测专用章”、“ 检测机构资料专用章”及“骑缝章”无效；",
+         "“检测机构资质专用章”、“检测专用章”及“骑缝章”无效；", "声明第 1 条"),
+        (lambda t: t.startswith("4.未经本公司书面批准"), "(完整复制除外)", "（完整复制除外）", "声明第 4 条"),
+        (lambda t: t.startswith("6.本公司不负责抽样"), "本公司不负责抽样，检验检测结果仅适用于委托单位提供的样品。", STATEMENT_6, "声明第 6 条"),
     ]
     for predicate, old, new, what in replacements:
         p = _paragraph(body, predicate, what)
         if not _replace_literal(p, old, new):
             raise RuntimeError(f"报告模板与预期不符：{what}中没有“{old}”")
 
+    gb16129 = _paragraph(body, lambda t: t.strip().startswith("4.") and "GB/T16129-1995" in t, "第 4 页检测依据第 4 条")
+    body.remove(gb16129)
+    item1 = _paragraph(body, lambda t: t.startswith("1.本检验检测报告无我公司"), "声明第 1 条")
+    _sub(item1, re.compile(r"[\s\xa0]+$"), lambda m: "")
+
     # 结果表标题与表格在同一页
     title = _paragraph(body, lambda t: t.strip().endswith("民用建筑工程室内环境污染物浓度值"), "结果表标题")
     Paragraph(title, None).paragraph_format.keep_with_next = True
 
     # 第 2 页原来靠封面末尾的空段落把"声明"挤到下一页，封面高度一变（工程名称多一行）就会错位：
-    # 改为紧挨"声明"的空段落段前分页（模板排版时这个空段落正好落在第 2 页顶部），去掉其余空段落
+    # 改为"声明"本身段前分页，去掉前面的空段落（"声明"上方不空行，用户 2026-12-01 要求）
     statement = _paragraph(body, lambda t: t.strip() == "声明", "“声明”标题")
-    spacer = statement.getprevious()
-    if spacer is None or spacer.tag != W_P or not _is_blank(spacer):
-        raise RuntimeError("报告模板与预期不符：“声明”前面没有空段落")
-    prev = spacer.getprevious()
+    prev = statement.getprevious()
     while prev is not None and prev.tag == W_P and _is_blank(prev):
         body.remove(prev)
-        prev = spacer.getprevious()
-    Paragraph(spacer, None).paragraph_format.page_break_before = True
+        prev = statement.getprevious()
+    Paragraph(statement, None).paragraph_format.page_break_before = True
 
     # 第 5 页原来靠空段落把"检测方法及抽样数量"挤到下一页，工程概况变长时会错位；改为段前分页
     heading = _paragraph(body, lambda t: t.strip() == "检测方法及抽样数量", "“检测方法及抽样数量”标题")
@@ -409,6 +429,39 @@ def _fix_template(body: etree._Element, building_class: BuildingClass) -> None:
         body.remove(prev)
         prev = heading.getprevious()
     Paragraph(heading, None).paragraph_format.page_break_before = True
+
+
+# 签字区（用户 2026-12-01 要求，与现行报告一致）："签字："后三条签名横线，"批准""审核""主检"居中在各自横线下方。
+# 横线位置按现行报告量取：版心宽 9638 缇，三段分别约占 13%～33%、42%～63%、73%～94%。
+_SIGN_SLOTS = ((1224, 3132), (4048, 6072), (7036, 9060))  # 缇，距版心左边
+_SIGN_LABELS = ("批　　准", "审　　核", "主　　检")
+
+
+def _fill_signature(body: etree._Element) -> None:
+    sign = _paragraph(body, lambda t: t.startswith("签字："), "签字行")
+    labels = _paragraph(body, lambda t: t.replace(" ", "").startswith("批准审核主检"), "批准审核主检")
+    rpr = next(sign.iter(W_R)).find(qn("w:rPr"))
+    for p in (sign, labels):
+        for r in list(p.iter(W_R)):
+            r.getparent().remove(r)
+        fmt = Paragraph(p, None).paragraph_format
+        for stop in list(fmt.tab_stops):
+            fmt.tab_stops._pPr.tabs.remove(stop._tab)
+    # 签字行：签字：→（不带下划线的制表符）→ 带下划线的制表符画出一条横线，共三条
+    for start, end in _SIGN_SLOTS:
+        Paragraph(sign, None).paragraph_format.tab_stops.add_tab_stop(Twips(start))
+        Paragraph(sign, None).paragraph_format.tab_stops.add_tab_stop(Twips(end))
+    sign.append(_cover_run(rpr, "签字：", underline=False))
+    for _ in _SIGN_SLOTS:
+        sign.append(_cover_run(rpr, "", underline=False, tab=True))
+        sign.append(_cover_run(rpr, "", underline=True, tab=True))
+    # 标签行：居中制表位在每条横线的中点
+    fmt = Paragraph(labels, None).paragraph_format
+    fmt.first_line_indent = Twips(0)
+    for (start, end), label in zip(_SIGN_SLOTS, _SIGN_LABELS):
+        fmt.tab_stops.add_tab_stop(Twips((start + end) // 2), WD_TAB_ALIGNMENT.CENTER)
+        labels.append(_cover_run(rpr, "", underline=False, tab=True))
+        labels.append(_cover_run(rpr, label, underline=False))
 
 
 def _is_blank(p: etree._Element) -> bool:
@@ -427,16 +480,21 @@ def _em_width(text: str) -> float:
 
 
 _ASCII_WORD = re.compile(r"[0-9A-Za-z#\-.]")
+_NO_LINE_START = set("、，。；：！？）》」』〕】”’,.;:!?)")
 
 
 def split_cover_name(name: str, capacity: float = _COVER_LINE_EM) -> list[str]:
-    """把工程名称按行宽分行，至少两行（短名称第二行为空）。"""
+    """把封面栏目的值按行宽分行；一行放得下就只有一行（空值也是一行）。"""
     lines, line = [], ""
     for c in name.strip():
         if line and _em_width(line + c) > capacity:
-            # 不在字母、数字、"#"连写的中间断行（如"3#楼"），整段移到下一行
             keep = len(line)
-            if _ASCII_WORD.fullmatch(c):
+            # 行首不能是"、，。）"等标点：把上一行最后一个字一起移到下一行
+            if c in _NO_LINE_START and keep > 1:
+                keep -= 1
+            # 不在字母、数字、"#"连写的中间断行（如"3#楼"），整段移到下一行
+            first_moved = line[keep] if keep < len(line) else c
+            if _ASCII_WORD.fullmatch(first_moved):
                 while keep and _ASCII_WORD.fullmatch(line[keep - 1]):
                     keep -= 1
             if keep == 0:
@@ -445,42 +503,105 @@ def split_cover_name(name: str, capacity: float = _COVER_LINE_EM) -> list[str]:
             line = line[keep:]
         line += c
     lines.append(line)
-    return lines + [""] * (_COVER_MIN_LINES - len(lines))
+    return lines
 
 
-def _fill_cover_name(body: etree._Element, name: str) -> None:
-    """封面"工程名称"：每行一段，带下划线的制表符把下划线画到固定位置；短名称时第二行为空下划线。"""
-    first = _paragraph(body, lambda t: t.startswith("工程名称：{{project_name}}"), "封面工程名称")
-    second = first.getnext()
-    lines = split_cover_name(name)
+def _cover_run(rpr: etree._Element | None, text: str, underline: bool, tab: bool = False) -> etree._Element:
+    run = etree.Element(W_R)
+    rpr = copy.deepcopy(rpr) if rpr is not None else etree.Element(qn("w:rPr"))
+    for u in rpr.findall(qn("w:u")):
+        rpr.remove(u)
+    etree.SubElement(rpr, qn("w:u")).set(qn("w:val"), "single" if underline else "none")
+    run.append(rpr)
+    if text:
+        _set_t(etree.SubElement(run, W_T), text)
+    if tab:
+        etree.SubElement(run, qn("w:tab"))
+    return run
 
-    run = next(r for r in first.iter(W_R) if _text(r) == "{{project_name}}")
-    _set_run_text_with_tab(run, lines[0])
-    blank_run = next((r for r in second.iter(W_R) if _text(r) and not _text(r).strip()), None)
-    if blank_run is None:
-        raise RuntimeError("报告模板与预期不符：封面工程名称第二行不是空格下划线")
-    for p in (first, second):
-        Paragraph(p, None).paragraph_format.tab_stops.add_tab_stop(Twips(_COVER_NAME_TAB))
 
-    prev = second
-    for text in lines[2:]:  # 超过两行：复制第二行
-        extra = copy.deepcopy(second)
+def _cover_layout(p: etree._Element, start: int) -> None:
+    """段落左缩进 start 缇、无首行缩进，只保留一个制表位（下划线右端）。"""
+    para = Paragraph(p, None)
+    fmt = para.paragraph_format
+    fmt.first_line_indent = Twips(0)
+    fmt.left_indent = Twips(start)
+    ppr = p.find(qn("w:pPr"))
+    ind = ppr.find(qn("w:ind"))
+    for attr in ("start", "firstLine", "hanging"):
+        ind.attrib.pop(qn(f"w:{attr}"), None)
+    ind.set(qn("w:left"), str(start))
+    ind.set(qn("w:firstLine"), "0")
+    tabs = ppr.find(qn("w:tabs"))
+    if tabs is not None:
+        ppr.remove(tabs)
+    fmt.tab_stops.add_tab_stop(Twips(_COVER_LINE_END))
+
+
+def _fill_cover_field(p: etree._Element, label: str, value: str) -> int:
+    """填一栏：标签（无下划线）+ 值（带下划线）+ 带下划线的制表符到右端；值过长时换行，
+    续行与值的起点对齐，下划线同样画到右端。返回占用的行数。"""
+    runs = list(p.iter(W_R))
+    label_rpr = runs[0].find(qn("w:rPr"))
+    value_rpr = next((r.find(qn("w:rPr")) for r in runs if r.find(qn("w:rPr")) is not None
+                      and r.find(qn("w:rPr")).find(qn("w:u")) is not None
+                      and r.find(qn("w:rPr")).find(qn("w:u")).get(qn("w:val")) == "single"), label_rpr)
+    for r in runs:
+        r.getparent().remove(r)
+    lines = split_cover_name(value)
+    _cover_layout(p, _COVER_LABEL_START)
+    p.append(_cover_run(label_rpr, label, underline=False))
+    p.append(_cover_run(value_rpr, lines[0], underline=True, tab=True))
+    prev = p
+    for text in lines[1:]:
+        extra = copy.deepcopy(p)
+        for r in list(extra.iter(W_R)):
+            r.getparent().remove(r)
+        _cover_layout(extra, _COVER_VALUE_START)
+        extra.append(_cover_run(value_rpr, text, underline=True, tab=True))
         prev.addnext(extra)
         prev = extra
-        extra_run = next(r for r in extra.iter(W_R) if _text(r) and not _text(r).strip())
-        _set_run_text_with_tab(extra_run, text)
-    _set_run_text_with_tab(blank_run, lines[1])
+    return len(lines)
 
-    # 每多一行，去掉"检测类别"与 Logo 之间相应的空段落，封面总高度不变（第 2 页"声明"的位置也不变）
-    to_remove = (len(lines) - _COVER_MIN_LINES) * _COVER_BLANKS_PER_LINE
+
+def _fill_cover(body: etree._Element, project_name: str, client: str) -> None:
+    """封面三栏（用户 2026-12-01 要求）：下划线起止对齐；文字从下划线起点左对齐；
+    一行放得下只有一条下划线，放不下换行，续行下划线画到同一右端。"""
+    name_p = _paragraph(body, lambda t: t.startswith("工程名称：{{project_name}}"), "封面工程名称")
+    second = name_p.getnext()  # 模板的第二行（空下划线），统一重新生成
+    if second is None or second.tag != W_P or _text(second).strip():
+        raise RuntimeError("报告模板与预期不符：封面工程名称第二行不是空格下划线")
+    body.remove(second)
+    client_p = _paragraph(body, lambda t: t.startswith("委托单位："), "封面委托单位")
     category = _paragraph(body, lambda t: t.startswith("检测类别"), "封面检测类别")
-    p = category.getnext()
-    while to_remove and p is not None and p.tag == W_P and not any(p.iter(qn("w:drawing"))):
-        nxt = p.getnext()
-        if _is_blank(p) and not _text(p):
-            body.remove(p)
-            to_remove -= 1
-        p = nxt
+    category_text = _text(category).split("：", 1)[1].strip()
+
+    lines = _fill_cover_field(name_p, "工程名称：", project_name)
+    lines += _fill_cover_field(client_p, "委托单位：", client)
+    lines += _fill_cover_field(category, "检测类别：", category_text)
+
+    # 封面总高度不变：每多一行，去掉"检测类别"与 Logo 之间相应的空段落；每少一行，补上空段落
+    delta = (lines - _COVER_TEMPLATE_LINES) * _COVER_BLANKS_PER_LINE
+    # 从最后一行（检测类别可能已换行）往下到 Logo 之间的空段落
+    def has_drawing(el: etree._Element) -> bool:
+        return next(el.iter(qn("w:drawing")), None) is not None
+
+    end = category
+    while end.getnext() is not None and end.getnext().tag == W_P and _text(end.getnext()).strip() \
+            and not has_drawing(end.getnext()):
+        end = end.getnext()
+    blanks = []
+    nxt = end.getnext()
+    while nxt is not None and nxt.tag == W_P and not has_drawing(nxt):
+        if _is_blank(nxt) and not _text(nxt):
+            blanks.append(nxt)
+        nxt = nxt.getnext()
+    if delta > 0:
+        for b in blanks[: min(delta, len(blanks))]:
+            body.remove(b)
+    elif delta < 0 and blanks:
+        for _ in range(-delta):
+            blanks[-1].addnext(copy.deepcopy(blanks[-1]))
 
 
 def _set_run_text_with_tab(run: etree._Element, text: str) -> None:
@@ -673,6 +794,21 @@ def _fill_sampling_table(tbl: etree._Element, bands: list[BandCount], point_coun
 
 
 # ---------------------------------------------------------------- 页眉：总页数、Logo、水印
+
+
+def _remove_cover_header_line(doc: Document) -> None:
+    """封面不要页眉下方的横线（“页眉”样式自带下边框）；第 2 页起的页眉保留（用户 2026-12-01 要求）。"""
+    for p in doc.sections[0].first_page_header.paragraphs:
+        ppr = p._p.get_or_add_pPr()
+        for old in ppr.findall(qn("w:pBdr")):
+            ppr.remove(old)
+        bdr = parse_xml('<w:pBdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:bottom w:val="nil"/></w:pBdr>')
+        # pBdr 须排在 pStyle、keepNext 等之后、shd/tabs/spacing 之前；放在 pStyle 后面即可
+        style = ppr.find(qn("w:pStyle"))
+        if style is not None:
+            style.addnext(bdr)
+        else:
+            ppr.insert(0, bdr)
 
 
 def _use_numpages(header: etree._Element) -> None:
