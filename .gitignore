@@ -9,4 +9,4 @@ dist/
 output/
 data/
 # 公司报告/记录表模板只存本地，不入库（仓库公开）
-templates/
+/templates/

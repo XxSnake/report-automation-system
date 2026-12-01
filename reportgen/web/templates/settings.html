@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_macros.html" import input, params_fields, save_bar %}
+{% block title %}设置{% endblock %}
+{% block content %}
+<div class="page-head"><h1>设置</h1></div>
+<div class="flash flash-info">这些信息只保存在本机（<code>{{ settings_file }}</code>），不会上传。换电脑时把 data 文件夹一起拷过去即可。</div>
+{% if errors %}<div class="flash flash-error">有输入格式不对，请按红色提示修改后再保存。</div>{% endif %}
+<form method="post" enctype="multipart/form-data" data-track autocomplete="off">
+  <div class="cols-2">
+    <fieldset class="card">
+      <legend>公司信息 <small>用于原始记录表抬头和报告封面、声明页</small></legend>
+      {% for name, label in company_fields %}
+        {{ input(name, label, values, errors, wide=True) }}
+      {% endfor %}
+    </fieldset>
+
+    <div>
+      <fieldset class="card">
+        <legend>报告 Logo <small>未配置时报告中为灰色占位图</small></legend>
+        {% for name, logo in logos.items() %}
+        <div class="field logo-field {% if errors.get(name ~ '_file') %}has-error{% endif %}">
+          <span class="label">{{ logo.label }}</span>
+          <div class="logo-box">
+            {% if logo.exists %}
+              <img src="/settings/logo/{{ name }}" alt="{{ logo.label }}" class="logo-preview logo-{{ name }}">
+              <label class="inline"><input type="checkbox" name="{{ name }}_remove" value="1"> 删除</label>
+            {% elif logo.configured %}
+              <span class="warn">已配置“{{ logo.file }}”，但文件不存在，请重新上传</span>
+            {% else %}
+              <span class="muted">未配置</span>
+            {% endif %}
+            <input type="file" name="{{ name }}_file" accept="image/png,image/jpeg,image/gif,image/bmp">
+          </div>
+          <span class="msg">{{ errors.get(name ~ '_file', '') }}</span>
+        </div>
+        {% endfor %}
+        <p class="hint">封面 Logo 框约 16.9 × 3.6 cm，页眉约 13.7 × 1.0 cm；图片保持原比例缩放到框内。</p>
+      </fieldset>
+
+      <fieldset class="card">
+        <legend>固定仪器编号 <small>报告“检测仪器”一节使用</small></legend>
+        {% for key, label in report_instruments %}
+          {{ input("instrument_" ~ key, label ~ "编号", values, errors) }}
+        {% endfor %}
+      </fieldset>
+    </div>
+  </div>
+
+  <h2 class="section-title">各检测项目的默认参数 <small>新建项目时套用；已有项目不受影响（可在项目的“仪器参数”页恢复为默认值）</small></h2>
+  {{ params_fields(pollutants, Method, values, errors, differs) }}
+
+  {% call save_bar("保存设置") %}{% endcall %}
+</form>
+{% endblock %}

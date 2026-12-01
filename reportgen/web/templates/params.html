@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_macros.html" import params_fields, save_bar %}
+{% block title %}仪器参数{% endblock %}
+{% block content %}
+{% if reset %}<div class="flash flash-ok" data-autohide>已恢复为本机设置中的默认值</div>{% endif %}
+{% if errors %}<div class="flash flash-error">有输入格式不对，请按红色提示修改后再保存。</div>{% endif %}
+<p class="intro">本项目使用的仪器与分析参数。新建项目时取自<a href="/settings">设置</a>中的默认值，在这里修改只影响本项目。
+  {% if differs %}<span class="differs-note">黄色底色的是与默认值不同的项。</span>{% endif %}</p>
+<form method="post" data-track autocomplete="off">
+  {{ params_fields(pollutants, Method, values, errors, differs) }}
+  {% call save_bar() %}{% endcall %}
+</form>
+<form method="post" action="{{ base }}/params/reset" class="reset-form"
+  data-confirm="把本项目的全部仪器参数恢复为设置中的默认值吗？本页未保存的修改也会丢失。">
+  <button type="submit" class="btn">恢复为默认值</button>
+</form>
+{% endblock %}

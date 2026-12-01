@@ -45,7 +45,8 @@ class Room:
     # 本房间各测点的原始读数：键为检测项目 key，值按本房间测点顺序排列，个数应等于 point_count。
     # 读数跟着房间走，调整房间顺序或删除房间时不会错位到别的房间（indoor-air.md §8）。
     # 氡为实测浓度，甲醛、氨为吸光度 A，苯系物、TVOC 为色谱工作站报告含量。
-    readings: dict[str, list[Decimal]] = field(default_factory=dict)
+    # 只录入了一部分时，未录入的测点为 None（可以保存，校验不通过）。
+    readings: dict[str, list[Decimal | None]] = field(default_factory=dict)
 
     @property
     def point_count(self) -> int:

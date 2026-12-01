@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "_macros.html" import input, save_bar %}
+{% block title %}检测数据{% endblock %}
+{% block content %}
+{% for m in messages %}<div class="flash flash-error">{{ m }}</div>{% endfor %}
+{% if not rooms %}
+  <div class="empty"><p>还没有房间。请先到<a href="{{ base }}/rooms">房间布点</a>页录入房间和使用面积。</p></div>
+{% else %}
+<form method="post" data-track autocomplete="off" id="data-form">
+  <input type="hidden" name="layout" value="{{ layout }}">
+  <input type="hidden" name="tab" value="" id="current-tab">
+  <div class="tabs" role="tablist">
+    {% for p in pollutants %}
+    <button type="button" class="tab" data-tab="{{ p.key }}" role="tab">{{ p.name }}<span class="tab-status"></span></button>
+    {% endfor %}
+  </div>
+
+  {% for p in pollutants %}
+  <section class="tab-panel" data-panel="{{ p.key }}" hidden>
+    <div class="panel-head">
+      <div class="panel-title">
+        <h2>{{ p.name }}</h2>
+        <span class="muted">
+          {% if p.method == Method.RADON %}录入测氡仪读出的实测浓度（{{ p.unit }}）
+          {% elif p.method == Method.SPECTRO %}录入吸光度 A
+          {% else %}录入色谱工作站的“报告含量”（mg/m³）{% if p.key == 'tvoc' %}，TVOC 录入总量{% endif %}
+          {% endif %}
+        </span>
+      </div>
+      <div class="tools">
+        <label class="fill-tool">批量填充
+          <input type="text" class="fill-value num-input" data-num inputmode="decimal" placeholder="数值">
+        </label>
+        <button type="button" class="btn btn-small" data-fill="{{ p.key }}">填到本项目全部测点</button>
+        <button type="button" class="btn btn-small" data-clear="{{ p.key }}">清空</button>
+      </div>
+    </div>
+    <p class="hint">可以从 Excel 复制一列数字，点一个测点输入框后粘贴（Ctrl+V），会从这个测点开始依次往下填。</p>
+
+    {% if p.method != Method.RADON %}
+    <div class="blank-outdoor">
+      {{ input("bo-" ~ p.key ~ "-blank", "空白样品" ~ ("吸光度 Ak" if p.method == Method.SPECTRO else "报告含量"), values, errors, num=True) }}
+      {{ input("bo-" ~ p.key ~ "-outdoor", "室外样品" ~ ("吸光度 Aw" if p.method == Method.SPECTRO else "报告含量"), values, errors, num=True) }}
+      {% if p.method == Method.GC %}
+        {% set g = chrom_groups[p.key] %}
+        {% if p.key == 'benzene' or p.key == 'tvoc' %}
+          {{ input("chrom-" ~ g ~ "-blank", chrom_names[g] ~ "空白谱图编号", values, errors, hint="可留空，手写" ) }}
+          {{ input("chrom-" ~ g ~ "-outdoor", chrom_names[g] ~ "室外谱图编号", values, errors) }}
+          {% if p.key == 'benzene' %}<p class="hint chrom-note">苯、甲苯、二甲苯共用这组谱图编号。</p>{% endif %}
+        {% else %}
+          <p class="hint chrom-note">谱图编号与苯共用（苯系物一张谱图），在“苯”页签填写：
+            空白 <b>{{ values.get("chrom-btex-blank") or "未填" }}</b>，室外 <b>{{ values.get("chrom-btex-outdoor") or "未填" }}</b></p>
+        {% endif %}
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="room-groups">
+    {% for room in rooms %}
+      <div class="room-group">
+        <div class="room-group-head">
+          <b>{{ room.name }}</b>
+          {% if room.count %}<span class="muted">{{ room.count }} 个测点</span>{% endif %}
+          {% if room.count and room.stored.get(p.key) and room.stored[p.key] != room.count %}
+            <span class="warn">原来录入了 {{ room.stored[p.key] }} 个读数，现在布点 {{ room.count }} 个，保存时只保留前 {{ room.count }} 个</span>
+          {% endif %}
+        </div>
+        {% if room.count %}
+        <table class="points">
+          {% for number, label in room.points %}
+          {% set name = "r-" ~ room.index ~ "-" ~ p.key ~ "-" ~ loop.index0 %}
+          <tr class="{% if errors.get(name) %}has-error{% endif %}">
+            <td class="pt-no">{{ number }}</td>
+            <td class="pt-label">{{ label }}</td>
+            <td><input name="{{ name }}" value="{{ values.get(name, '') }}" class="num-input" data-num data-point inputmode="decimal"><span class="msg">{{ errors.get(name, '') }}</span></td>
+          </tr>
+          {% endfor %}
+        </table>
+        {% else %}
+          <p class="warn">点数未确定：{{ room.message }}。请先到<a href="{{ base }}/rooms">房间布点</a>页补全。</p>
+        {% endif %}
+      </div>
+    {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+
+  {% call save_bar("保存全部检测数据") %}<span class="muted">（全部页签一起保存）</span>{% endcall %}
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script>initData();</script>{% endblock %}

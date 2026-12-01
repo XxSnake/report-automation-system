@@ -470,3 +470,19 @@ def test_settings_round_trip(tmp_path):
     assert report.report_instruments(loaded) == {"sampler": "CY-01", "balance": "TP-02", "barometer": "QY-03"}
     assert loaded.logo_path("cover_logo", tmp_path) == tmp_path / "logo.png"
     assert loaded.logo_path("header_logo", tmp_path) is None
+
+
+def test_report_problems_without_building_document(tmp_path):
+    """预览页用：不生成文档，列出与 build_report 相同的错误和提示。"""
+    project = _project()
+    project.params["radon"].instrument = Instrument()
+    errors, notices = report.report_problems(project, Settings(company="示例检测公司"), tmp_path)
+    assert "仪器参数未填写测氡仪编号" in errors
+    assert "本机设置未填写公司地址" in errors
+    assert notices == [
+        "本机设置未配置封面 Logo，报告中保留灰色占位图",
+        "本机设置未配置页眉 Logo，报告中保留灰色占位图",
+    ]
+    errors, _ = report.report_problems(_project(), make_settings(cover_logo="nope.png"), tmp_path)
+    assert errors[0].startswith("封面 Logo图片不存在")
+    assert report.report_problems(_project(), make_settings(), tmp_path)[0] == []

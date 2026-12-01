@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}预览与导出{% endblock %}
+
+{% macro problem_list(items) -%}
+<ul class="problems">
+  {% for item in items %}
+  <li><span>{{ item.message }}</span> <a href="{{ item.link }}">去“{{ item.page_name }}”修改 →</a></li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{% block content %}
+{% for e in export_errors %}<div class="flash flash-error">导出失败：{{ e }}</div>{% endfor %}
+
+<div class="preview-layout">
+  <section class="card export-card">
+    <h2>导出</h2>
+    <div class="export-buttons">
+      {% if check.raw_ok %}
+        <a class="btn btn-primary" href="{{ base }}/export/raw" data-download>下载原始记录表（Excel）</a>
+      {% else %}
+        <button class="btn btn-primary" disabled title="请先处理下面列出的问题">下载原始记录表（Excel）</button>
+      {% endif %}
+      {% if check.report_ok %}
+        <a class="btn btn-primary" href="{{ base }}/export/report" data-download>下载检验检测报告（Word）</a>
+      {% else %}
+        <button class="btn btn-primary" disabled title="请先处理下面列出的问题">下载检验检测报告（Word）</button>
+      {% endif %}
+      {% if check.raw_ok and check.report_ok %}
+        <a class="btn" href="{{ base }}/export/zip" data-download>两者打包下载（zip）</a>
+      {% else %}
+        <button class="btn" disabled>两者打包下载（zip）</button>
+      {% endif %}
+    </div>
+    <p class="muted">文件名：{{ raw_name }}、{{ report_name }}。导出的文件同时保存在 <code>output/</code> 目录。</p>
+    {% if project.simulated %}<p class="warn">模拟项目：导出文件带“模拟数据·仅供培训”水印。</p>{% endif %}
+  </section>
+
+  {% if check.input_errors %}
+  <section class="card card-error">
+    <h2>录入未完成（{{ check.input_errors|length }} 项）<small>以下问题处理完才能计算和导出</small></h2>
+    {{ problem_list(check.input_errors) }}
+  </section>
+  {% endif %}
+
+  {% if check.raw_errors or check.report_errors %}
+  <section class="card card-error">
+    <h2>导出还缺少的信息</h2>
+    {% if check.raw_errors %}<p class="muted">原始记录表：</p>{{ problem_list(check.raw_errors) }}{% endif %}
+    {% if check.report_errors %}<p class="muted">检验检测报告：</p>{{ problem_list(check.report_errors) }}{% endif %}
+  </section>
+  {% endif %}
+
+  {% if check.warnings %}
+  <section class="card card-warn">
+    <h2>超标提示（{{ check.warnings|length }} 项）<small>报告结论固定为“符合”，请核查录入是否有误</small></h2>
+    <ul class="problems">{% for w in check.warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  {% if check.notices %}
+  <section class="card card-info">
+    <h2>提示</h2>
+    <ul class="problems">{% for n in check.notices %}<li>{{ n }} <a href="/settings">去“设置”上传 →</a></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  {% if not check.input_errors and not check.raw_errors and not check.report_errors and not check.warnings %}
+  <div class="flash flash-ok">录入完整，可以导出。</div>
+  {% endif %}
+</div>
+
+<section class="card">
+  <h2>检测结果预览 <small>按房间取值（多点取平均），按报告保留位数修约；{{ project.info.building_class.label if project.info.building_class else "" }}</small></h2>
+  {% if table %}
+  <div class="table-scroll">
+  <table class="table result">
+    <thead>
+      <tr><th>测点编号</th><th>抽样位置</th><th>点数</th>
+        {% for p in pollutants %}<th>{{ p.name }}<br><small>{{ p.unit }}</small></th>{% endfor %}</tr>
+      <tr class="limits"><td colspan="3">{{ project.info.building_class.label }}限值</td>
+        {% for l in table.limits %}<td>{{ l }}</td>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      {% for row in table.rows %}
+      <tr><td>{{ row.numbers }}</td><td class="left">{{ row.name }}</td><td>{{ row.points }}</td>
+        {% for c in row.cells %}<td class="{% if c.over %}over{% endif %}">{{ c.text }}</td>{% endfor %}</tr>
+      {% endfor %}
+      <tr class="outdoor"><td>{{ table.outdoor_number }}</td><td class="left">室外</td><td>1</td>
+        {% for v in table.outdoor %}<td>{{ v }}</td>{% endfor %}</tr>
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">录入完整后在这里显示结果。</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -6,10 +6,15 @@ requires-python = ">=3.11"
 dependencies = [
     "openpyxl>=3.1",
     "python-docx>=1.1",
+    # 录入界面（reportgen/web）
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",  # 表单、Logo 上传
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "httpx>=0.27"]  # httpx：FastAPI TestClient
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -21,6 +26,8 @@ include = ["reportgen*"]
 [tool.setuptools.package-data]
 # 原始记录表、检验检测报告的版式模板（脱敏副本）
 "reportgen.report_types.indoor_air" = ["assets/*.xlsx", "assets/*.docx"]
+# 录入界面的页面模板和样式、脚本
+"reportgen.web" = ["templates/*.html", "static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
