@@ -481,7 +481,48 @@ def set_row_props(tr: etree._Element, *, header: bool = False) -> None:
             tr_pr.append(etree.Element(qn("w:tblHeader")))
 
 
-# ---------------------------------------------------------------- 页眉：横线、总页数
+# ---------------------------------------------------------------- 封面单独一节；页眉：横线、总页数
+
+
+def cover_own_section(doc: Document, first_body_p: etree._Element) -> None:
+    """封面不计页数（用户 2026-12-01 确定，所有报告）：在 first_body_p（“声明”）前分节。
+
+    模板只有一节、封面用“首页不同”的页眉页脚时：封面一节沿用原来的首页页眉页脚；
+    正文一节去掉“首页不同”，页码从 1 开始（声明页为第 1 页），“共 N 页”用 SECTIONPAGES（本节页数）。
+    """
+    if len(doc.sections) != 1:
+        raise RuntimeError("报告模板与预期不符：封面分节前应只有一节")
+    body_sect = doc.sections[0]._sectPr
+    cover_sect = copy.deepcopy(body_sect)
+    for kind in ("header", "footer"):
+        refs = {r.get(qn("w:type")): r for r in cover_sect.findall(qn(f"w:{kind}Reference"))}
+        if "first" in refs and "default" in refs:  # 封面一节的默认页眉页脚也用原来的首页页眉页脚
+            refs["default"].set(qn("r:id"), refs["first"].get(qn("r:id")))
+        for r in body_sect.findall(qn(f"w:{kind}Reference")):
+            if r.get(qn("w:type")) == "first":
+                body_sect.remove(r)
+    title_pg = body_sect.find(qn("w:titlePg"))
+    if title_pg is not None:
+        body_sect.remove(title_pg)
+    pg_num = body_sect.find(qn("w:pgNumType"))
+    if pg_num is None:
+        pg_num = etree.SubElement(body_sect, qn("w:pgNumType"))
+    pg_num.set(qn("w:start"), "1")
+
+    last = first_body_p.getprevious()
+    if last is None or last.tag != W_P or last.find(f"{qn('w:pPr')}/{qn('w:sectPr')}") is not None:
+        last = parse_xml(f'<w:p {_W_NS}/>')
+        first_body_p.addprevious(last)
+    ppr = Paragraph(last, None)._p.get_or_add_pPr()
+    change = ppr.find(qn("w:pPrChange"))
+    if change is not None:
+        change.addprevious(cover_sect)
+    else:
+        ppr.append(cover_sect)
+    Paragraph(first_body_p, None).paragraph_format.page_break_before = None  # 分节已换页
+
+
+_W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 
 
 def remove_header_line(paragraphs: Iterable[Paragraph]) -> None:

@@ -158,23 +158,33 @@ def build_report(
     _fill_cover(body, project.info.project_name, project.info.client)
     _fix_template(body, building_class)
     wr.fill_signature(body, _SIGN_SLOTS, _SIGN_LABELS)
+    # 封面单独一节、不计页数，声明页为第 1 页（用户 2026-12-01 确定）
+    wr.cover_own_section(doc, _paragraph(body, lambda t: t.strip() == "声明", "“声明”标题"))
     _fill_sampling_table(_table_starting_with(body, "抽样数量"), summary, len(result.points))
     _fill_result_table(_table_starting_with(body, "测点编号"), project, result)
 
     wr.fill_placeholders(doc, values)
-    header = doc.sections[0].header.part
-    wr.use_page_count_field(header.element, cached="6")
-    # 封面不要页眉下方的横线（“页眉”样式自带下边框）；第 2 页起的页眉保留（用户 2026-12-01 要求）
+    header = doc.sections[-1].header.part
+    # “共 N 页”为本节页数（不含封面）；缓存值写估计的页数，供不重新计算域的软件显示
+    wr.use_page_count_field(header.element, cached="6", field_name="SECTIONPAGES",
+                            display=str(estimated_pages(len(result.points))))
+    # 封面不要页眉下方的横线（“页眉”样式自带下边框）；正文的页眉保留（用户 2026-12-01 要求）
     wr.remove_header_line(doc.sections[0].first_page_header.paragraphs)
     for key, path in logos.items():
         wr.replace_logo(doc.part if key == "cover_logo" else header, path)
     if project.simulated:
-        for i, hdr in enumerate((doc.sections[0].header, doc.sections[0].first_page_header)):
+        for i, hdr in enumerate((doc.sections[-1].header, doc.sections[0].first_page_header)):
             wr.add_watermark(hdr.part.element, shape_id=i + 1, watermark=WATERMARK_TEXT)
     wr.clean_metadata(doc, f"{project.output_report_no} 检验检测报告", WATERMARK_TEXT if project.simulated else "")
 
     wr.check_no_placeholders(doc)
     return ReportOutput(doc, warnings=exceedances(project, result), notices=notices)
+
+
+def estimated_pages(point_count: int) -> int:
+    """正文（不含封面）的估计页数：声明至抽样数量 4 页，结果表约 30 行一页（模板 11 个测点为 1 页）。
+    只用作“共 N 页”域的缓存值，Word 打开时按实际排版重新计算。"""
+    return 4 + max(1, -(-(point_count + 1) // 30))
 
 
 def write_report(
