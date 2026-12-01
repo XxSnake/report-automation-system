@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_macros.html" import input, save_bar %}
+{% block title %}项目信息{% endblock %}
+{% block content %}
+{% if errors %}<div class="flash flash-error">有输入格式不对，请按红色提示修改后再保存。</div>{% endif %}
+<form method="post" data-track autocomplete="off">
+  <div class="cols-2">
+    <fieldset class="card">
+      <legend>报告与工程</legend>
+      {{ input("report_no", "报告编号", values, errors, hint="模拟项目导出时自动加 MN- 前缀，这里不用填" if project.simulated else "") }}
+      {{ input("project_name", "工程名称", values, errors, wide=True) }}
+      {{ input("project_address", "工程地址", values, errors, wide=True) }}
+      {{ input("client", "委托单位", values, errors, wide=True) }}
+    </fieldset>
+
+    <fieldset class="card">
+      <legend>参建单位 <small>未填写的在报告中填“/”</small></legend>
+      {% for attr, role in participant_roles %}
+        {{ input("participant_" ~ attr, role, values, errors, wide=True) }}
+      {% endfor %}
+    </fieldset>
+
+    <fieldset class="card">
+      <legend>检测</legend>
+      {{ input("inspectors", "检测人员", values, errors, wide=True, hint="多人用顿号“、”或空格分开") }}
+      {{ input("test_date", "检测日期", values, errors, type="date") }}
+      {{ input("analysis_date", "分析日期", values, errors, type="date") }}
+      {{ input("report_date", "报告日期", values, errors, type="date") }}
+    </fieldset>
+
+    <fieldset class="card">
+      <legend>工程类别与环境</legend>
+      <div class="field {% if errors.get('building_class') %}has-error{% endif %}">
+        <span class="label">工程类别<em class="req">*</em></span>
+        <span class="control radios">
+          <label><input type="radio" name="building_class" value="CLASS_I" {% if values.get('building_class') == 'CLASS_I' %}checked{% endif %}> Ⅰ类民用建筑工程</label>
+          <label><input type="radio" name="building_class" value="CLASS_II" {% if values.get('building_class') == 'CLASS_II' %}checked{% endif %}> Ⅱ类民用建筑工程</label>
+        </span>
+        <span class="msg">{{ errors.get('building_class', '') }}</span>
+        {% if not values.get('building_class') %}<span class="hint warn">尚未选择。没有默认值，必须选择，决定套用哪套限值。</span>{% endif %}
+      </div>
+      {{ input("temp_c", "温度 t", values, errors, num=True, unit="℃") }}
+      {{ input("pressure_kpa", "大气压 P", values, errors, num=True, positive=True, unit="kPa") }}
+    </fieldset>
+  </div>
+
+  {% call save_bar() %}{% endcall %}
+</form>
+
+<section class="card sim-slot">
+  <h2>模拟数据</h2>
+  {% if project.simulated %}
+    <p>本项目是<b>模拟项目</b>：导出文件带“模拟数据·仅供培训”水印，报告编号为 {{ project.output_report_no or "MN-（报告编号）" }}。</p>
+  {% else %}
+    <p class="muted">本项目是实际检测项目。</p>
+  {% endif %}
+  <p class="muted">按目标范围生成模拟读数（用于内部培训）的功能尚在开发中（路线图第 6 项），完成后在这里使用。</p>
+  <button type="button" class="btn" disabled>生成模拟数据（开发中）</button>
+</section>
+{% endblock %}

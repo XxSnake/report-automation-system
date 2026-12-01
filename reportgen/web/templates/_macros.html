@@ -1,0 +1,56 @@
+{# 输入框：values / errors 的键为输入框 name。num=True 时浏览器端即时检查数字格式 #}
+{% macro input(name, label, values, errors, type="text", num=False, positive=False, hint="", unit="", required=False, wide=False, placeholder="", differs=None) -%}
+<label class="field {% if wide %}wide{% endif %} {% if errors.get(name) %}has-error{% endif %} {% if differs and name in differs %}differs{% endif %}">
+  <span class="label">{{ label }}{% if required %}<em class="req">*</em>{% endif %}</span>
+  <span class="control">
+    <input name="{{ name }}" type="{{ type }}" value="{{ values.get(name, '') }}"
+      {% if num %}data-num inputmode="decimal" autocomplete="off"{% endif %}
+      {% if positive %}data-positive{% endif %}
+      {% if placeholder %}placeholder="{{ placeholder }}"{% endif %}>
+    {% if unit %}<span class="unit">{{ unit }}</span>{% endif %}
+  </span>
+  <span class="msg">{{ errors.get(name, '') }}</span>
+  {% if hint %}<span class="hint">{{ hint }}</span>{% endif %}
+</label>
+{%- endmacro %}
+
+{# 仪器与分析参数（项目参数页、设置页共用） #}
+{% macro params_fields(pollutants, Method, values, errors, differs) -%}
+<div class="params-grid">
+{% for p in pollutants %}
+  <fieldset class="card params-card" id="params-{{ p.key }}">
+    <legend>{{ p.name }}
+      <small>{% if p.method == Method.RADON %}测氡仪{% elif p.method == Method.SPECTRO %}分光光度法{% else %}气相色谱法{% endif %}</small>
+    </legend>
+    {% set k = "p-" ~ p.key %}
+    {% if p.method == Method.SPECTRO %}
+      {{ input(k ~ "-factor", "计算因子 B", values, errors, num=True, positive=True, unit="μg/吸光度", required=True, differs=differs) }}
+      {{ input(k ~ "-volume", "采样体积 V", values, errors, num=True, positive=True, unit="L", required=True, differs=differs) }}
+      {{ input(k ~ "-curve_date", "标准曲线日期", values, errors, type="date", differs=differs) }}
+      {{ input(k ~ "-model", "可见分光光度计型号", values, errors, differs=differs) }}
+      {{ input(k ~ "-serial", "可见分光光度计编号", values, errors, differs=differs) }}
+    {% elif p.method == Method.GC %}
+      {{ input(k ~ "-volume", "实际采样体积 V", values, errors, num=True, positive=True, unit="L", required=True, differs=differs) }}
+      {{ input(k ~ "-nominal", "名义体积", values, errors, num=True, positive=True, unit="L", required=True, hint="色谱工作站计算“报告含量”所用的体积（含义待确认）", differs=differs) }}
+      {{ input(k ~ "-curve_date", "标准曲线日期", values, errors, type="date", differs=differs) }}
+      {{ input(k ~ "-model", "气相色谱仪型号", values, errors, differs=differs) }}
+      {{ input(k ~ "-serial", "气相色谱仪编号", values, errors, differs=differs) }}
+      {{ input(k ~ "-desorber_model", "全自动热解析仪型号", values, errors, differs=differs) }}
+      {{ input(k ~ "-desorber_serial", "全自动热解析仪编号", values, errors, differs=differs) }}
+    {% else %}
+      {{ input(k ~ "-model", "测氡仪型号", values, errors, differs=differs) }}
+      {{ input(k ~ "-serial", "测氡仪编号", values, errors, differs=differs) }}
+    {% endif %}
+  </fieldset>
+{% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro save_bar(label="保存") -%}
+<div class="save-bar">
+  <button type="submit" class="btn btn-primary">{{ label }}</button>
+  <span class="dirty-note" hidden>有未保存的修改</span>
+  <span class="invalid-note" hidden></span>
+  {{ caller() if caller else '' }}
+</div>
+{%- endmacro %}

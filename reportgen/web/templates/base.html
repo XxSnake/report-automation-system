@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · 检测报告自动生成系统</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">检测报告自动生成系统</a>
+  <nav>
+    <a href="/" {% if not project and request.url.path == '/' %}class="active"{% endif %}>项目列表</a>
+    <a href="/settings" {% if request.url.path.startswith('/settings') %}class="active"{% endif %}>设置</a>
+  </nav>
+</header>
+
+{% if project is defined and project %}
+  {% if project.simulated %}
+  <div class="sim-banner" role="alert">
+    <strong>模拟项目</strong> · 数据为模拟生成，仅供内部培训。导出的原始记录表和报告带“模拟数据·仅供培训”水印，报告编号加 MN- 前缀。
+  </div>
+  {% endif %}
+  <div class="project-head">
+    <div class="project-title">
+      <span class="report-no">{{ project.output_report_no or "未填写报告编号" }}</span>
+      <span class="project-name">{{ project.info.project_name or "未命名项目" }}</span>
+      {% if project.simulated %}<span class="tag tag-sim">模拟项目</span>{% endif %}
+    </div>
+    <nav class="steps">
+      {% for key, label in pages %}
+      <a href="{{ base }}/{{ key }}" class="step {% if key == page %}current{% endif %}" data-nav>
+        <span class="step-no">{{ loop.index }}</span>{{ label }}
+        {% if problem_counts.get(key) %}<span class="badge" title="还有 {{ problem_counts[key] }} 项未完成">{{ problem_counts[key] }}</span>{% endif %}
+      </a>
+      {% endfor %}
+    </nav>
+  </div>
+{% endif %}
+
+<main>
+  {% if saved is defined and saved %}<div class="flash flash-ok" data-autohide>已保存</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+<script src="/static/app.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
