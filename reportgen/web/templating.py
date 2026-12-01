@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 from fastapi import Request
@@ -14,6 +15,20 @@ from reportgen.report_types.indoor_air.models import IndoorAirProject, project_s
 
 WEB_DIR = Path(__file__).parent
 templates = Jinja2Templates(directory=str(WEB_DIR / "templates"))
+
+
+def static_url(name: str) -> str:
+    """静态文件地址带上内容摘要（/static/app.js?v=…）：程序更新后浏览器自动取新文件，
+    不会用缓存里的旧脚本（旧脚本配新页面时按钮会没反应）。"""
+    path = WEB_DIR / "static" / name
+    try:
+        digest = hashlib.sha1(path.read_bytes()).hexdigest()[:10]
+    except OSError:
+        return f"/static/{name}"
+    return f"/static/{name}?v={digest}"
+
+
+templates.env.globals["static_url"] = static_url
 
 
 def data_dir(request: Request) -> Path:

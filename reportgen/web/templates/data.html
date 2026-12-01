@@ -27,10 +27,10 @@
         会从这一格往下依次填入；一次选几列也可以，依次向右填。合并单元格带出的空列会自动忽略。
         空白、室外读数在表格最上面两行。回车或 ↑ ↓ 在上下格之间移动。</p>
       <div class="fill-tool">
-        批量填充：<input type="text" class="fill-value num-input" data-num inputmode="decimal" placeholder="数值">
-        填到 <select class="fill-col">{% for p in pollutants %}<option value="{{ loop.index0 }}">{{ p.name }}</option>{% endfor %}</select>
-        <button type="button" class="btn btn-small" data-fill>全部测点</button>
-        <button type="button" class="btn btn-small" data-clear>清空这一列测点</button>
+        批量填充：<select class="fill-col" title="选择要填写的检测项目">{% for p in pollutants %}<option value="{{ loop.index0 }}">{{ p.name }}</option>{% endfor %}</select>
+        <input type="text" class="fill-value num-input" data-num inputmode="decimal" placeholder="数值">
+        <button type="button" class="btn btn-small" data-fill>填入该列全部测点</button>
+        <button type="button" class="btn btn-small" data-clear>清空该列测点</button>
       </div>
     </div>
   </div>

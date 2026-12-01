@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{% endblock %} · 检测报告自动生成系统</title>
-<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="{{ static_url('app.css') }}">
 </head>
 <body>
 <header class="topbar">
@@ -42,7 +42,7 @@
   {% if saved is defined and saved %}<div class="flash flash-ok" data-autohide>已保存</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
-<script src="/static/app.js"></script>
+<script src="{{ static_url('app.js') }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>
