@@ -16,6 +16,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from reportgen.common.storage import PROJECT_ROOT
 
 from . import home, indoor_air, pile_low_strain, settings_page
+from .version import RUNNING_VERSION
 from .templating import WEB_DIR, render
 
 DEFAULT_DATA_DIR = PROJECT_ROOT / "data"  # 项目文件和本机设置
@@ -71,8 +72,9 @@ def create_app(
 
     @app.get("/api/health")
     def health():
-        """启动时检查“系统是否已在运行”：已运行就直接打开浏览器，不重复启动。"""
-        return {"app": APP_ID, "data_dir": str(Path(data_dir).resolve())}
+        """启动时检查“系统是否已在运行”：已运行就直接打开浏览器，不重复启动；
+        version 为本服务启动时的程序版本，与硬盘上的程序不同时启动器会自动重启（程序已更新）。"""
+        return {"app": APP_ID, "data_dir": str(Path(data_dir).resolve()), "version": RUNNING_VERSION}
 
     @app.post("/api/shutdown")
     def shutdown(request: Request):

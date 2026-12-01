@@ -2,6 +2,7 @@
 
 默认（桌面快捷方式、启动脚本用的方式）：**在后台运行，不占用窗口**（用户 2026-12-01 要求，防止误关窗口导致程序停止）。
 - 系统已经在运行：直接打开浏览器，不重复启动（误关浏览器后再双击图标即可回来）；
+- 系统在运行、但程序已更新（git pull 之后，后台还是旧程序）：先让旧服务退出，再启动新的（用户 2026-12-01 要求）；
 - 没有运行：在后台启动服务（Windows 用 pythonw，没有窗口），等它就绪后打开浏览器，本命令随即结束。
 - 退出：点页面右上角的“退出系统”，或关机。不开机自启。
 
@@ -30,12 +31,14 @@ import uvicorn
 from reportgen.common.storage import PROJECT_ROOT
 
 from .app import APP_ID, DEFAULT_DATA_DIR, DEFAULT_OUTPUT_DIR, create_app
+from .version import code_version
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 PORT_RANGE = 10  # 8000 被别的程序占用时，依次试 8001～8009
 LOG_FILE = PROJECT_ROOT / "logs" / "web.log"
 STARTUP_TIMEOUT = 30  # 秒：后台服务就绪的最长等待时间
+STOP_TIMEOUT = 15  # 秒：程序更新后等旧服务退出的最长时间
 
 
 def _port_free(port: int) -> bool:
@@ -77,6 +80,28 @@ def choose_port(first_port: int = DEFAULT_PORT) -> int:
         if _port_free(port):
             return port
     raise SystemExit(f"端口 {first_port}～{first_port + PORT_RANGE - 1} 都被占用，请关闭占用的程序后重试")
+
+
+def request_stop(port: int, timeout: float = 5) -> bool:
+    """请本机该端口上的本系统退出（与页面上的“退出系统”相同）。成功发出请求时为 True。"""
+    req = urllib.request.Request(
+        f"http://{HOST}:{port}/api/shutdown", method="POST", headers={"Origin": f"http://{HOST}:{port}"}
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(req, timeout=timeout) as r:
+            return bool(json.loads(r.read().decode("utf-8")).get("ok"))
+    except (OSError, ValueError):
+        return False
+
+
+def _wait_stopped(port: int, timeout: float = STOP_TIMEOUT) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if _health(port) is None:
+            return True
+        time.sleep(0.2)
+    return False
 
 
 def url_for(port: int) -> str:
@@ -146,10 +171,19 @@ def launch(data_dir: Path, output_dir: Path, first_port: int, open_browser: bool
     """确保系统在后台运行并打开浏览器。返回进程退出码（0 成功）。"""
     port = find_running(data_dir, first_port)
     if port is not None:
-        print(f"  系统已在运行：{url_for(port)}")
-        if open_browser:
-            webbrowser.open(url_for(port))
-        return 0
+        info = _health(port) or {}
+        if info.get("version") == code_version():
+            print(f"  系统已在运行：{url_for(port)}")
+            if open_browser:
+                webbrowser.open(url_for(port))
+            return 0
+        # 后台还在运行更新之前的程序（更早的版本没有 version）：让它退出，再启动新的
+        print("  程序已更新，正在重启后台服务……")
+        if not (request_stop(port) and _wait_stopped(port)):
+            print("  无法自动重启。请点页面右上角的“退出系统”，再双击图标启动。")
+            if open_browser:
+                webbrowser.open(url_for(port))
+            return 1
 
     port = choose_port(first_port)
     proc = start_background(data_dir, output_dir, port)
