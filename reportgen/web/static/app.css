@@ -161,7 +161,8 @@ label.inline { display: inline-flex; gap: 4px; align-items: center; }
 .table.rooms td { padding: 4px 6px; vertical-align: top; }
 .table.rooms .seq { width: 44px; color: var(--muted); text-align: center; padding-top: 9px; }
 .table.rooms .room-name { width: 100%; }
-.table.rooms .col-area { width: 140px; }
+.table.rooms .col-area { width: 190px; }
+.table.rooms select.room-area { width: 100%; padding: 6px 8px; text-align: left; text-align-last: left; font: inherit; }
 .table.rooms .col-points { width: 110px; }
 .table.rooms .col-count { width: 250px; }
 .table.rooms .col-actions { width: 170px; }

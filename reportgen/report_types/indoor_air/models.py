@@ -21,7 +21,7 @@ from reportgen.common.rounding import to_decimal
 from reportgen.common.settings import Settings
 from reportgen.common.storage import DEFAULT_DATA_DIR, ProjectStore
 
-from .sampling import AREA_BAND_KEYS, DEFAULT_SAMPLING_BANDS, Room, SamplePoint, expand_points
+from .sampling import AREA_BAND_KEYS, DEFAULT_SAMPLING_BANDS, Room, SamplePoint, area_band, expand_points
 from .standards import POLLUTANTS, POLLUTANTS_BY_KEY, BuildingClass, Method, Pollutant
 
 REPORT_TYPE = "indoor_air"
@@ -290,10 +290,7 @@ class ValidationError(ValueError):
 
 
 def _room_point_count(room: Room, errors: list[str]) -> int | None:
-    """房间布点数；面积未录入或不合理时记录错误并返回 None。"""
-    if room.area_m2 is None and room.points_override is None:
-        errors.append(f"房间“{room.name}”：未录入使用面积")
-        return None
+    """房间布点数；未选择面积档或点数不合理时记录错误并返回 None。"""
     try:
         return room.point_count
     except ValueError as e:
@@ -460,7 +457,7 @@ def _pollutant(key: str) -> Pollutant:
 def _room_to_dict(r: Room) -> dict:
     return {
         "name": r.name,
-        "area_m2": _dec(r.area_m2),
+        "area_band": r.area_band,
         "points_override": r.points_override,
         "readings": {key: [_dec(v) for v in values] for key, values in r.readings.items()},
     }
@@ -471,7 +468,7 @@ def _room_from_dict(d: dict) -> Room:
     for key, values in d.get("readings", {}).items():
         _pollutant(key)  # 检查项目 key
         readings[key] = [_to_dec(v) for v in values]
-    return Room(d["name"], _to_dec(d.get("area_m2")), d.get("points_override"), readings)
+    return Room(d["name"], d.get("area_band"), d.get("points_override"), readings)
 
 
 def to_dict(project: IndoorAirProject) -> dict:
@@ -567,6 +564,22 @@ def _migrate_v2_to_v3(d: dict) -> dict:
     return d
 
 
+def _migrate_v3_to_v4(d: dict) -> dict:
+    """版本 3 → 4：房间由录入具体面积（area_m2）改为选择面积档（area_band），按面积换算，点数不变。"""
+    for room in d.get("rooms", []):
+        if "area_m2" not in room:
+            continue
+        area = room.pop("area_m2")
+        band = None
+        if area not in (None, ""):
+            try:
+                band = area_band(area)
+            except (ArithmeticError, ValueError):
+                band = None  # 面积不合理（如 0）：留空，打开后提示选择面积档
+        room["area_band"] = band
+    return d
+
+
 def project_store(root: Path | str = DEFAULT_DATA_DIR) -> ProjectStore[IndoorAirProject]:
     """室内空气检测项目的存储，默认存放在 data/ 目录。"""
-    return ProjectStore(REPORT_TYPE, to_dict, from_dict, root, migrations={2: _migrate_v2_to_v3})
+    return ProjectStore(REPORT_TYPE, to_dict, from_dict, root, migrations={2: _migrate_v2_to_v3, 3: _migrate_v3_to_v4})

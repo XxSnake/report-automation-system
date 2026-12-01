@@ -166,12 +166,12 @@ function initRooms() {
   }
 
   async function refreshRow(row) {
-    const area = normalizeNumber(row.querySelector(".room-area").value);
+    const area = row.querySelector(".room-area").value;
     const points = normalizeNumber(row.querySelector(".room-points").value);
     const countEl = row.querySelector(".count");
     const msgEl = row.querySelector(".point-msg");
     try {
-      const url = `/api/indoor-air/points?area=${encodeURIComponent(area)}&override=${encodeURIComponent(points)}`;
+      const url = `/api/indoor-air/points?band=${encodeURIComponent(area)}&override=${encodeURIComponent(points)}`;
       const data = await (await fetch(url)).json();
       row.dataset.points = data.points || "";
       row.dataset.band = data.band || "";
@@ -205,6 +205,7 @@ function initRooms() {
   tbody.addEventListener("input", (e) => {
     const row = e.target.closest("tr.room-row");
     if (row && e.target.matches(".room-area, .room-points")) scheduleRefresh(row);
+    if (row && e.target.matches(".room-area")) setDirty(form, true);
     if (row && e.target.matches(".room-name")) updateTotals();
   });
 
@@ -243,7 +244,19 @@ function initRooms() {
     next.querySelector("." + cls).focus();
   });
 
-  // 从 Excel 粘贴多行（房间名称、面积、手动点数，用制表符分列）
+  /** 粘贴的面积档文字（“500～1000㎡”“＜50”）或面积数字 → 下拉框的值；认不出时返回 null。 */
+  function bandValue(text) {
+    const s = normalizeNumber(text).replace(/\s|㎡|m²|m2|平方米/g, "").replace(/[～~—–至]/g, "-").replace(/＜/g, "<").replace(/[≥＞]/g, ">=");
+    if (!s) return "";
+    const aliases = { "<50": "lt50", "小于50": "lt50", "50以下": "lt50", ">=1000": "ge1000", ">1000": "ge1000", "1000以上": "ge1000", "大于1000": "ge1000" };
+    if (aliases[s]) return aliases[s];
+    if (["lt50", "50-100", "100-500", "500-1000", "ge1000"].includes(s)) return s;
+    if (!NUMBER_RE.test(s) || Number(s) <= 0) return null;
+    const a = Number(s);
+    return a < 50 ? "lt50" : a < 100 ? "50-100" : a < 500 ? "100-500" : a < 1000 ? "500-1000" : "ge1000";
+  }
+
+  // 从 Excel 粘贴多行（房间名称、面积档或面积、手动点数，用制表符分列）
   tbody.addEventListener("paste", (e) => {
     const input = e.target;
     if (!input.matches(".room-name, .room-area, .room-points")) return;
@@ -254,18 +267,26 @@ function initRooms() {
     const columns = ["room-name", "room-area", "room-points"];
     const start = columns.findIndex((c) => input.classList.contains(c));
     let row = input.closest("tr.room-row");
+    const unknown = [];
     lines.forEach((line, i) => {
       if (i > 0) row = row.nextElementSibling || addRow(false);
       line.split("\t").forEach((value, j) => {
         const cls = columns[start + j];
         if (!cls) return;
         const target = row.querySelector("." + cls);
+        if (cls === "room-area") {
+          const band = bandValue(value);
+          if (band === null) unknown.push(value.trim());
+          target.value = band || "";
+          return;
+        }
         target.value = value.trim();
         if (target.matches(NUMERIC)) checkInput(target);
       });
       scheduleRefresh(row);
     });
     setDirty(form, true);
+    if (unknown.length) alert(`认不出这些面积档：${unknown.join("、")}。请在下拉框里选择。`);
   });
 
   bandBoxes.forEach((box) =>

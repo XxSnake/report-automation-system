@@ -66,7 +66,7 @@ def _project(**kwargs):
 def _project_17():
     """在样例后加一个 1500㎡ 的房间（手动设置 6 点），共 17 点。"""
     project = _project()
-    room = Room("房间D", D("1500"), points_override=6)
+    room = Room("房间D", "ge1000", points_override=6)
     room.readings = {k: (v * 2)[:6] for k, v in project.rooms[0].readings.items()}
     project.rooms.append(room)
     project.sampling_bands = ["lt50", "50-100", "500-1000", "ge1000"]
@@ -270,7 +270,7 @@ def test_sampling_summary_selected_bands():
 
 
 def test_sampling_summary_default_bands():
-    rooms = [Room("甲", D("30")), Room("乙", D("200"))]
+    rooms = [Room("甲", "lt50"), Room("乙", "100-500")]
     assert [(b.label, b.rooms) for b in sampling_summary(rooms)] == [("＜50㎡", 1), ("50～100㎡", 0), ("100～500㎡", 1)]
 
 
@@ -280,7 +280,7 @@ def test_sampling_summary_unselected_band_with_rooms():
 
 
 def test_sampling_summary_large_rooms():
-    rooms = [Room("甲", D("1500"), points_override=6), Room("乙", D("2600"), points_override=7)]
+    rooms = [Room("甲", "ge1000", points_override=6), Room("乙", "ge1000", points_override=7)]
     (band,) = sampling_summary(rooms, ["ge1000"])
     assert (band.label, band.rooms, band.points_per_room, band.points) == ("≥1000㎡", 2, (6, 7), 13)
 

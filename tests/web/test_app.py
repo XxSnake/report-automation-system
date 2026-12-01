@@ -89,7 +89,7 @@ def rooms_form(project: models.IndoorAirProject, origs=None) -> dict:
     return {
         "room_orig": origs if origs is not None else [""] * n,
         "room_name": [r.name for r in project.rooms],
-        "room_area": [str(r.area_m2) for r in project.rooms],
+        "room_area": [r.area_band or "" for r in project.rooms],
         "room_points": ["" if r.points_override is None else str(r.points_override) for r in project.rooms],
         "band": list(project.sampling_bands),
     }
@@ -282,7 +282,7 @@ def test_data_rejected_when_rooms_changed_meanwhile(client, dirs):
     form = data_form(client, project_id, expected)
     # 另一个窗口里删掉了房间A
     client.post(f"/indoor-air/{project_id}/rooms", data=rooms_form(expected, origs=["0", "1", "2"]) | {
-        "room_orig": ["1", "2"], "room_name": ["房间B", "房间C"], "room_area": ["38", "812"], "room_points": ["", ""],
+        "room_orig": ["1", "2"], "room_name": ["房间B", "房间C"], "room_area": ["lt50", "500-1000"], "room_points": ["", ""],
     })
     r = client.post(f"/indoor-air/{project_id}/data", data=form)
     assert r.status_code == 409
@@ -301,7 +301,7 @@ def test_readings_follow_rooms_when_reordered_and_deleted(client, dirs):
     form = {
         "room_orig": ["2", "", "1"],  # 房间C 移到最前，删除房间A，新增一个房间
         "room_name": ["房间C", "新房间", "房间B改名"],
-        "room_area": ["812", "20", "38"],
+        "room_area": ["500-1000", "lt50", "38"],  # 也认面积数字（粘贴时）
         "room_points": ["", "", ""],
         "band": ["lt50"],
     }
@@ -317,11 +317,11 @@ def test_readings_follow_rooms_when_reordered_and_deleted(client, dirs):
 
 def test_large_room_requires_manual_points(client, dirs):
     project_id = new_project(client)
-    form = {"room_orig": [""], "room_name": ["大厅"], "room_area": ["1500"], "room_points": [""], "band": []}
+    form = {"room_orig": [""], "room_name": ["大厅"], "room_area": ["ge1000"], "room_points": [""], "band": []}
     assert client.post(f"/indoor-air/{project_id}/rooms", data=form).status_code == 303
     project = store(dirs).load(project_id)
     assert project.sampling_bands == ["ge1000"]
-    assert any("请手动设置点数（按 GB 50325-2020 计算为 6 点，供参考）" in e for e in models.validate(project))
+    assert any("请手动设置点数（1000㎡ 为 5 点" in e for e in models.validate(project))
     html = client.get(f"/indoor-air/{project_id}/data").text
     assert "点数未确定" in html
 
@@ -333,21 +333,23 @@ def test_large_room_requires_manual_points(client, dirs):
 
 
 def test_points_api(client):
-    assert client.get("/api/indoor-air/points?area=60").json() == {
+    assert client.get("/api/indoor-air/points?band=50-100").json() == {
         "points": 2, "band": "50-100", "message": "", "error": False
     }
-    big = client.get("/api/indoor-air/points?area=2500").json()
-    assert big["points"] is None and big["error"] and "计算为 7 点" in big["message"]
-    big = client.get("/api/indoor-air/points?area=2500&override=8").json()
-    assert big["points"] == 8 and "供参考" in big["message"]
-    assert client.get("/api/indoor-air/points?area=abc").json()["error"]
+    assert client.get("/api/indoor-air/points?band=500-1000").json()["points"] == 5
+    big = client.get("/api/indoor-air/points?band=ge1000").json()
+    assert big["points"] is None and big["error"] and "请手动设置点数" in big["message"]
+    big = client.get("/api/indoor-air/points?band=ge1000&override=8").json()
+    assert big["points"] == 8 and "1000㎡ 为 5 点" in big["message"]
+    assert client.get("/api/indoor-air/points?band=abc").json()["error"]
+    assert client.get("/api/indoor-air/points").json()["points"] is None
 
 
 def test_empty_rows_ignored_and_bad_area_rejected(client, dirs):
     project_id = new_project(client)
     form = {"room_orig": ["", ""], "room_name": ["房间1", ""], "room_area": ["-5", ""], "room_points": ["", ""]}
     r = client.post(f"/indoor-air/{project_id}/rooms", data=form)
-    assert r.status_code == 400 and "必须大于 0" in r.text
+    assert r.status_code == 400 and "认不出面积档" in r.text
     assert store(dirs).load(project_id).rooms == []
 
 
@@ -603,3 +605,14 @@ def test_data_page_is_one_grid(client, dirs):
     assert 'name="bo-radon-blank"' not in html  # 氡没有空白、室外
     assert '<td class="g-no">12</td>' in html  # 室外样品编号 = 测点数 + 1
     assert html.count('data-point') == 11 * len(POLLUTANTS)
+
+
+def test_rooms_page_has_band_dropdown(client, dirs):
+    """房间布点页：面积用下拉框选择面积档，不录具体面积。"""
+    project_id = new_project(client)
+    client.post(f"/indoor-air/{project_id}/rooms", data=rooms_form(make_project()))
+    html = client.get(f"/indoor-air/{project_id}/rooms").text
+    assert '<select name="room_area" class="room-area">' in html
+    assert '<option value="500-1000" selected>500～1000㎡（5 点）</option>' in html
+    assert '<option value="ge1000" >≥1000㎡（手动填点数）</option>' in html or "≥1000㎡（手动填点数）" in html
+    assert [r.area_band for r in store(dirs).load(project_id).rooms] == ["500-1000", "lt50", "500-1000"]

@@ -62,7 +62,8 @@ def test_numbers_saved_as_strings_without_losing_precision(saved_and_loaded):
         "supervisor": "",
         "contractor": "示例施工单位",
     }
-    assert doc["schema_version"] == 3
+    assert doc["schema_version"] == 4
+    assert [r["area_band"] for r in data["rooms"]] == ["500-1000", "lt50", "500-1000"]
     assert loaded.rooms[0].readings["radon"][2].as_tuple() == D("60.0").as_tuple()
     assert all(isinstance(v, D) for v in loaded.point_readings("benzene"))
 
@@ -228,7 +229,7 @@ def test_replacing_room_with_same_point_count_is_caught():
     """删掉一个房间再加一个点数相同的房间：总点数不变，但新房间没有读数，必须报错。"""
     project = make_project()
     del project.rooms[1]
-    project.rooms.append(Room("房间D", D("20")))
+    project.rooms.append(Room("房间D", "lt50"))
     assert sum(r.point_count for r in project.rooms) == 11
     errors = validate(project)
     assert len(errors) == len(POLLUTANTS)
@@ -271,10 +272,12 @@ def test_room_names_must_be_filled_and_unique():
 def test_bad_room_reported_in_chinese():
     project = make_project()
     project.rooms[0].points_override = 0
-    project.rooms[1].area_m2 = D(0)
+    project.rooms[1].area_band = None
+    project.rooms[2].area_band = "bad"
     errors = validate(project)
     assert "房间A：点数至少为 1" in errors
-    assert "房间“房间B”：房间面积必须大于 0，当前为 0" in errors
+    assert "房间B：未选择面积档" in errors
+    assert "房间C：未知的面积档“bad”" in errors
 
 
 def test_new_project_is_saveable_while_incomplete(tmp_path):
@@ -294,9 +297,9 @@ def test_large_room_needs_manual_points():
     from reportgen.report_types.indoor_air.sampling import Room
 
     project = make_project()
-    project.rooms.append(Room("大厅", D("1500"), readings={k: v[:6] for k, v in project.rooms[0].readings.items()}))
+    project.rooms.append(Room("大厅", "ge1000", readings={k: v[:6] for k, v in project.rooms[0].readings.items()}))
     errors = validate(project)
-    assert "大厅：使用面积≥1000㎡，请手动设置点数（按 GB 50325-2020 计算为 6 点，供参考）" in errors
+    assert "大厅：使用面积≥1000㎡，请手动设置点数（1000㎡ 为 5 点，超过部分每增加 1000㎡ 增设 1 点，不足 1000㎡ 按 1000㎡ 计）" in errors
     project.rooms[-1].points_override = 5
     assert all("大厅" not in e for e in validate(project))
 
@@ -361,3 +364,21 @@ def test_old_settings_with_nominal_volume_still_load():
     settings = Settings()
     settings.section("indoor_air")["params"] = {"tvoc": {"volume_l": "10", "nominal_volume_l": "10", "instrument": {}}}
     assert default_params(settings)["tvoc"] == GCParams(volume_l=D(10))
+
+
+def test_migrate_v3_area_to_band(tmp_path):
+    """版本 3 的项目录的是具体面积：读取时换算成面积档，点数不变；面积不合理的留空，打开后提示选择。"""
+    project = make_project()
+    store = project_store(tmp_path)
+    path = store.save(project)
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    for room, area in zip(doc["data"]["rooms"], ("620.5", "38", "0")):
+        room.pop("area_band")
+        room["area_m2"] = area
+    doc["schema_version"] = 3
+    path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+
+    loaded = store.load(project.id)
+    assert [r.area_band for r in loaded.rooms] == ["500-1000", "lt50", None]
+    assert [r.point_count for r in loaded.rooms[:2]] == [5, 1]
+    assert "房间C：未选择面积档" in validate(loaded)

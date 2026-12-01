@@ -39,10 +39,12 @@ from reportgen.report_types.indoor_air.models import (
 from reportgen.report_types.indoor_air.sampling import (
     AREA_BAND_KEYS,
     AREA_BANDS,
+    BAND_POINTS,
+    MANUAL_BAND,
     MANUAL_POINTS_AREA,
+    MANUAL_POINTS_RULE,
     Room,
-    area_band,
-    points_for_area,
+    parse_area_band,
 )
 from reportgen.report_types.indoor_air.standards import POLLUTANTS, BuildingClass, Method
 
@@ -123,16 +125,14 @@ def saved_redirect(project: IndoorAirProject, page: str) -> RedirectResponse:
 
 
 def room_point_info(room: Room) -> tuple[int | None, str]:
-    """(点数, 提示)。面积未录入或≥1000㎡ 未手动设置点数时点数为 None。"""
-    if room.area_m2 is None and room.points_override is None:
-        return None, "未录入使用面积"
+    """(点数, 提示)。未选择面积档或≥1000㎡ 档未手动设置点数时点数为 None。"""
+    if room.area_band is None and room.points_override is None:
+        return None, "未选择面积档"
     try:
         count = room.point_count
     except ValueError as e:
         return None, str(e).removeprefix(f"{room.name}：")
-    note = ""
-    if room.area_m2 is not None and room.area_m2 >= MANUAL_POINTS_AREA:
-        note = f"按 GB 50325-2020 计算为 {points_for_area(room.area_m2)} 点，供参考"
+    note = MANUAL_POINTS_RULE if room.area_band == MANUAL_BAND else ""
     return count, note
 
 
@@ -309,8 +309,8 @@ class RoomRow:
 def _bands_with_rooms(rooms: list[Room]) -> set[str]:
     bands = set()
     for room in rooms:
-        if room.area_m2 is not None and room.area_m2 > 0:
-            bands.add(area_band(room.area_m2))
+        if room.area_band in AREA_BAND_KEYS:
+            bands.add(room.area_band)
     return bands
 
 
@@ -326,6 +326,7 @@ def _rooms_page(request, project, rows, bands, errors=None, status_code=200):
         locked_bands=_bands_with_rooms(project.rooms),
         area_bands=AREA_BANDS,
         manual_area=MANUAL_POINTS_AREA,
+        band_points=BAND_POINTS,
         errors=errors or [],
     )
 
@@ -334,7 +335,7 @@ def _rooms_page(request, project, rows, bands, errors=None, status_code=200):
 def rooms_page(request: Request, project_id: str):
     project = load_project(request, project_id)
     rows = [
-        RoomRow(str(i), r.name, fmt(r.area_m2), fmt(r.points_override), any(v for v in r.readings.values()))
+        RoomRow(str(i), r.name, r.area_band or "", fmt(r.points_override), any(v for v in r.readings.values()))
         for i, r in enumerate(project.rooms)
     ]
     return _rooms_page(request, project, rows, project.sampling_bands)
@@ -358,8 +359,8 @@ async def save_rooms(request: Request, project_id: str):
             continue  # 完全空着的行不保存
         row = RoomRow(orig, name, area_text, points_text)
         try:
-            area = parse_decimal(area_text, positive=True)
-        except FieldError as e:
+            area = parse_area_band(area_text)  # 下拉框提交面积档的键；也认档位文字和面积数字
+        except ValueError as e:
             row.errors["area"], area = str(e), None
         try:
             override = parse_int(points_text, minimum=1)
@@ -388,19 +389,19 @@ async def save_rooms(request: Request, project_id: str):
 
 
 @router.get("/api/indoor-air/points")
-def points_api(area: str = "", override: str = ""):
-    """房间布点页实时显示点数：{"points": 点数或 null, "band": 面积档, "message": 提示}。"""
+def points_api(band: str = "", override: str = ""):
+    """房间布点页实时显示点数：{"points": 点数或 null, "band": 面积档, "message": 提示}。
+    band 为面积档的键（也认档位文字、面积数字）。"""
     try:
-        area_value = parse_decimal(area, positive=True)
+        band_value = parse_area_band(band)
         override_value = parse_int(override, minimum=1)
-    except FieldError as e:
+    except (FieldError, ValueError) as e:
         return JSONResponse({"points": None, "band": None, "message": str(e), "error": True})
-    if area_value is None and override_value is None:
+    if band_value is None and override_value is None:
         return JSONResponse({"points": None, "band": None, "message": "", "error": False})
-    room = Room("", area_value, override_value)
+    room = Room("", band_value, override_value)
     count, note = room_point_info(room)
-    band = area_band(area_value) if area_value is not None else None
-    return JSONResponse({"points": count, "band": band, "message": note, "error": count is None})
+    return JSONResponse({"points": count, "band": band_value, "message": note, "error": count is None})
 
 
 # ---------------------------------------------------------------- 检测数据
