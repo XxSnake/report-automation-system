@@ -2,7 +2,7 @@
  * - 数字输入框即时检查格式；有格式错误时不让提交
  * - 有未保存的修改时，离开页面前提醒
  * - 房间布点：增删行、调整顺序、实时显示点数、面积档自动勾选
- * - 检测数据：页签、批量填充、从 Excel 粘贴一列数字
+ * - 检测数据：一张总表，批量填充，从 Excel 粘贴一块数字（向下、向右填入）
  */
 "use strict";
 
@@ -166,12 +166,12 @@ function initRooms() {
   }
 
   async function refreshRow(row) {
-    const area = normalizeNumber(row.querySelector(".room-area").value);
+    const area = row.querySelector(".room-area").value;
     const points = normalizeNumber(row.querySelector(".room-points").value);
     const countEl = row.querySelector(".count");
     const msgEl = row.querySelector(".point-msg");
     try {
-      const url = `/api/indoor-air/points?area=${encodeURIComponent(area)}&override=${encodeURIComponent(points)}`;
+      const url = `/api/indoor-air/points?band=${encodeURIComponent(area)}&override=${encodeURIComponent(points)}`;
       const data = await (await fetch(url)).json();
       row.dataset.points = data.points || "";
       row.dataset.band = data.band || "";
@@ -205,6 +205,7 @@ function initRooms() {
   tbody.addEventListener("input", (e) => {
     const row = e.target.closest("tr.room-row");
     if (row && e.target.matches(".room-area, .room-points")) scheduleRefresh(row);
+    if (row && e.target.matches(".room-area")) setDirty(form, true);
     if (row && e.target.matches(".room-name")) updateTotals();
   });
 
@@ -243,7 +244,19 @@ function initRooms() {
     next.querySelector("." + cls).focus();
   });
 
-  // 从 Excel 粘贴多行（房间名称、面积、手动点数，用制表符分列）
+  /** 粘贴的面积档文字（“500～1000㎡”“＜50”）或面积数字 → 下拉框的值；认不出时返回 null。 */
+  function bandValue(text) {
+    const s = normalizeNumber(text).replace(/\s|㎡|m²|m2|平方米/g, "").replace(/[～~—–至]/g, "-").replace(/＜/g, "<").replace(/[≥＞]/g, ">=");
+    if (!s) return "";
+    const aliases = { "<50": "lt50", "小于50": "lt50", "50以下": "lt50", ">=1000": "ge1000", ">1000": "ge1000", "1000以上": "ge1000", "大于1000": "ge1000" };
+    if (aliases[s]) return aliases[s];
+    if (["lt50", "50-100", "100-500", "500-1000", "ge1000"].includes(s)) return s;
+    if (!NUMBER_RE.test(s) || Number(s) <= 0) return null;
+    const a = Number(s);
+    return a < 50 ? "lt50" : a < 100 ? "50-100" : a < 500 ? "100-500" : a < 1000 ? "500-1000" : "ge1000";
+  }
+
+  // 从 Excel 粘贴多行（房间名称、面积档或面积、手动点数，用制表符分列）
   tbody.addEventListener("paste", (e) => {
     const input = e.target;
     if (!input.matches(".room-name, .room-area, .room-points")) return;
@@ -254,18 +267,26 @@ function initRooms() {
     const columns = ["room-name", "room-area", "room-points"];
     const start = columns.findIndex((c) => input.classList.contains(c));
     let row = input.closest("tr.room-row");
+    const unknown = [];
     lines.forEach((line, i) => {
       if (i > 0) row = row.nextElementSibling || addRow(false);
       line.split("\t").forEach((value, j) => {
         const cls = columns[start + j];
         if (!cls) return;
         const target = row.querySelector("." + cls);
+        if (cls === "room-area") {
+          const band = bandValue(value);
+          if (band === null) unknown.push(value.trim());
+          target.value = band || "";
+          return;
+        }
         target.value = value.trim();
         if (target.matches(NUMERIC)) checkInput(target);
       });
       scheduleRefresh(row);
     });
     setDirty(form, true);
+    if (unknown.length) alert(`认不出这些面积档：${unknown.join("、")}。请在下拉框里选择。`);
   });
 
   bandBoxes.forEach((box) =>
@@ -286,60 +307,125 @@ function initRooms() {
 function initData() {
   const form = document.getElementById("data-form");
   if (!form) return;
-  const tabs = [...document.querySelectorAll(".tab[data-tab]")];
-  const panels = [...document.querySelectorAll("[data-panel]")];
-  const tabInput = document.getElementById("current-tab");
-
-  function showTab(key) {
-    tabs.forEach((t) => t.classList.toggle("active", t.dataset.tab === key));
-    panels.forEach((p) => (p.hidden = p.dataset.panel !== key));
-    tabInput.value = key;
-    history.replaceState(null, "", "#" + key);
-  }
-  window.showTab = showTab;
-
-  function updateStatus(panel) {
-    const points = [...panel.querySelectorAll("input[data-point]")];
-    const others = [...panel.querySelectorAll(".blank-outdoor input[data-num]")];
-    const all = points.concat(others);
-    const filled = all.filter((i) => i.value.trim()).length;
-    const invalid = all.some((i) => i.classList.contains("invalid") || i.closest(".has-error"));
-    const status = tabs.find((t) => t.dataset.tab === panel.dataset.panel).querySelector(".tab-status");
-    status.className = "tab-status";
-    if (invalid) {
-      status.textContent = "!";
-      status.classList.add("invalid");
-    } else if (all.length && filled === all.length) {
-      status.textContent = "✓";
-      status.classList.add("done");
-    } else if (filled) {
-      status.textContent = `${points.filter((i) => i.value.trim()).length}/${points.length}`;
-      status.classList.add("partial");
-    } else {
-      status.textContent = "";
-    }
-  }
-
-  tabs.forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
-  form.addEventListener("input", (e) => {
-    const panel = e.target.closest("[data-panel]");
-    if (panel) updateStatus(panel);
+  const grid = document.getElementById("data-grid");
+  // 表格里有输入框的行（空白、室外、各测点），按从上到下的顺序；每行按列号取输入框（氡的空白、室外为空）
+  const rows = [...grid.querySelectorAll("tbody tr")].filter((tr) => tr.querySelector("input.g-cell"));
+  const matrix = rows.map((tr) => {
+    const cells = [];
+    tr.querySelectorAll("input.g-cell").forEach((input) => (cells[+input.dataset.col] = input));
+    return cells;
   });
+  const columns = grid.querySelectorAll("thead th.g-col").length;
+
+  function position(input) {
+    const r = rows.indexOf(input.closest("tr"));
+    return [r, +input.dataset.col];
+  }
 
   function setValue(input, value) {
     input.value = value;
     checkInput(input);
   }
 
-  // 批量填充：一个值填到本项目全部测点（主要用于氡）
+  // 每列表头显示录入进度：已填/测点数，全部填好打勾，有格式错误显示“!”
+  function updateStatus() {
+    grid.querySelectorAll("thead th.g-col").forEach((th) => {
+      const col = +th.dataset.col;
+      const inputs = matrix.map((cells) => cells[col]).filter(Boolean);
+      const points = inputs.filter((i) => "point" in i.dataset);
+      const filled = inputs.filter((i) => i.value.trim()).length;
+      const status = th.querySelector(".col-status");
+      status.className = "col-status";
+      if (inputs.some((i) => i.classList.contains("invalid") || i.closest(".has-error"))) {
+        status.textContent = "!";
+        status.classList.add("invalid");
+      } else if (inputs.length && filled === inputs.length) {
+        status.textContent = "✓";
+        status.classList.add("done");
+      } else if (filled) {
+        status.textContent = `${points.filter((i) => i.value.trim()).length}/${points.length}`;
+        status.classList.add("partial");
+      } else {
+        status.textContent = "";
+      }
+    });
+  }
+  form.addEventListener("input", updateStatus);
+
+  /** 剪贴板文字 → 二维数组。去掉末尾空行；整列都为空的列（Excel 合并单元格带出的）去掉。 */
+  function parseClipboard(text) {
+    const lines = text.replace(/\r/g, "").split("\n");
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    const table = lines.map((line) => line.split("\t").map((v) => normalizeNumber(v)));
+    const width = Math.max(0, ...table.map((r) => r.length));
+    const keep = [];
+    for (let c = 0; c < width; c++) {
+      if (table.some((r) => (r[c] || "") !== "")) keep.push(c);
+    }
+    return table.map((r) => keep.map((c) => r[c] || ""));
+  }
+
+  // 粘贴：从当前格开始向下（多列时向右）依次填入，像 Excel 一样
+  form.addEventListener("paste", (e) => {
+    const input = e.target;
+    if (!input.matches("input.g-cell")) return;
+    const table = parseClipboard((e.clipboardData || window.clipboardData).getData("text"));
+    if (!table.length || (table.length === 1 && table[0].length <= 1)) return; // 一个数照常粘贴
+    e.preventDefault();
+    const [r0, c0] = position(input);
+    let placed = 0;
+    let missed = 0;
+    let last = null;
+    table.forEach((values, i) => {
+      values.forEach((value, j) => {
+        const target = (matrix[r0 + i] || [])[c0 + j];
+        if (!target) {
+          if (value !== "") missed++;
+          return;
+        }
+        setValue(target, value);
+        placed++;
+        last = target;
+      });
+    });
+    setDirty(form, true);
+    updateStatus();
+    if (last) last.focus();
+    if (missed) {
+      alert(`粘贴了 ${placed + missed} 个数，其中 ${missed} 个超出了表格范围（或落在没有输入框的格子里），没有填入。请核对起始格和测点数。`);
+    }
+  });
+
+  // 回车、↓ 到下一行同一列，Shift+回车、↑ 到上一行（不提交表单）
+  form.addEventListener("keydown", (e) => {
+    const input = e.target;
+    if (!input.matches("input.g-cell")) return;
+    let step = 0;
+    if (e.key === "Enter") step = e.shiftKey ? -1 : 1;
+    else if (e.key === "ArrowDown") step = 1;
+    else if (e.key === "ArrowUp") step = -1;
+    if (!step) return;
+    e.preventDefault();
+    let [r, c] = position(input);
+    for (r += step; r >= 0 && r < matrix.length; r += step) {
+      if (matrix[r][c]) {
+        matrix[r][c].focus();
+        matrix[r][c].select();
+        return;
+      }
+    }
+  });
+
+  // 批量填充：一个值填到某一列的全部测点（主要用于氡）；或清空某一列的测点
   form.addEventListener("click", (e) => {
     const fill = e.target.closest("[data-fill]");
     const clear = e.target.closest("[data-clear]");
     if (!fill && !clear) return;
-    const panel = e.target.closest("[data-panel]");
-    const inputs = [...panel.querySelectorAll("input[data-point]")];
+    const col = +form.querySelector(".fill-col").value;
+    const name = form.querySelector(`.fill-col option[value="${col}"]`).textContent;
+    const inputs = matrix.map((cells) => cells[col]).filter((i) => i && "point" in i.dataset);
     if (fill) {
-      const box = panel.querySelector(".fill-value");
+      const box = form.querySelector(".fill-value");
       const value = normalizeNumber(box.value);
       if (!value || !checkInput(box)) {
         alert("请先在“批量填充”框里填一个数值");
@@ -347,56 +433,20 @@ function initData() {
         return;
       }
       const overwrite = inputs.filter((i) => i.value.trim() && normalizeNumber(i.value) !== value).length;
-      if (overwrite && !confirm(`有 ${overwrite} 个测点已经填了别的数值，要全部改成 ${value} 吗？`)) return;
+      if (overwrite && !confirm(`${name}有 ${overwrite} 个测点已经填了别的数值，要全部改成 ${value} 吗？`)) return;
       inputs.forEach((i) => setValue(i, value));
     } else {
       if (!inputs.some((i) => i.value.trim())) return;
-      if (!confirm("清空本页签全部测点的读数吗？（保存后生效）")) return;
+      if (!confirm(`清空${name}全部测点的读数吗？（保存后生效）`)) return;
       inputs.forEach((i) => setValue(i, ""));
     }
     setDirty(form, true);
-    updateStatus(panel);
+    updateStatus();
   });
 
-  // 从 Excel 复制一列数字，粘贴到某个测点：从这个测点开始依次往下填
-  form.addEventListener("paste", (e) => {
-    const input = e.target;
-    if (!input.matches("input[data-point]")) return;
-    const text = (e.clipboardData || window.clipboardData).getData("text");
-    const values = text.split(/[\r\n\t]+/).map((v) => v.trim()).filter(Boolean);
-    if (values.length <= 1) return; // 一个数照常粘贴
-    e.preventDefault();
-    const panel = input.closest("[data-panel]");
-    const inputs = [...panel.querySelectorAll("input[data-point]")];
-    const start = inputs.indexOf(input);
-    const room = inputs.slice(start, start + values.length);
-    room.forEach((target, i) => setValue(target, normalizeNumber(values[i])));
-    setDirty(form, true);
-    updateStatus(panel);
-    if (values.length > room.length) {
-      alert(`粘贴了 ${values.length} 个数，从这个测点往下只有 ${room.length} 个输入框，多出的 ${values.length - room.length} 个没有填入。请核对。`);
-    }
-    const last = room[room.length - 1];
-    if (last) last.focus();
-  });
-
-  // 回车跳到下一个输入框（像 Excel 一样），不提交表单
-  form.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || !e.target.matches("input[type=text], input:not([type])")) return;
-    e.preventDefault();
-    if (e.target.classList.contains("fill-value")) return;
-    const panel = e.target.closest("[data-panel]");
-    const inputs = [...panel.querySelectorAll("input:not([type=hidden]):not(.fill-value)")];
-    const next = inputs[inputs.indexOf(e.target) + 1];
-    if (next) next.focus();
-  });
-
-  panels.forEach(updateStatus);
-  const fromHash = location.hash.slice(1);
-  const withError = panels.find((p) => p.querySelector(".has-error"));
-  if (withError) showTab(withError.dataset.panel);
-  else if (tabs.some((t) => t.dataset.tab === fromHash)) showTab(fromHash);
-  else showTab(tabs[0].dataset.tab);
+  updateStatus();
+  const firstError = grid.querySelector(".has-error input, input.invalid");
+  if (firstError) firstError.focus();
 }
 
 // ---------------------------------------------------------------- 启动

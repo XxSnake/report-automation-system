@@ -10,7 +10,12 @@
     <input name="room_name" value="{{ row.name }}" class="room-name" placeholder="如：一层101办公室">
   </td>
   <td class="{% if row.errors.get('area') %}has-error{% endif %}">
-    <span class="control"><input name="room_area" value="{{ row.area }}" class="room-area num-input" data-num data-positive inputmode="decimal"><span class="unit">㎡</span></span>
+    <select name="room_area" class="room-area">
+      <option value="">请选择</option>
+      {% for key, label, low, high in area_bands %}
+      <option value="{{ key }}" {% if row.area == key %}selected{% endif %}>{{ label }}{% if key in band_points %}（{{ band_points[key] }} 点）{% else %}（手动填点数）{% endif %}</option>
+      {% endfor %}
+    </select>
     <span class="msg">{{ row.errors.get('area', '') }}</span>
   </td>
   <td class="{% if row.errors.get('points') %}has-error{% endif %}">
@@ -32,10 +37,10 @@
 <form method="post" data-track autocomplete="off" id="rooms-form">
   <div class="rooms-layout">
     <section class="card">
-      <h2>房间 <small>按报告中的顺序录入。点数按使用面积自动确定（GB 50325-2020）。</small></h2>
+      <h2>房间 <small>按报告中的顺序录入。选择使用面积所在的档位，点数自动确定（GB 50325-2020）。</small></h2>
       <table class="table rooms" id="rooms-table">
         <thead>
-          <tr><th class="seq">序号</th><th>房间名称</th><th class="col-area">使用面积</th><th class="col-points">手动点数</th><th class="col-count">点数</th><th class="col-actions"></th></tr>
+          <tr><th class="seq">序号</th><th>房间名称</th><th class="col-area">使用面积档</th><th class="col-points">手动点数</th><th class="col-count">点数</th><th class="col-actions"></th></tr>
         </thead>
         <tbody>
           {% for row in rows %}{{ room_row(row) }}{% endfor %}
@@ -48,7 +53,8 @@
         </tfoot>
       </table>
       <template id="room-template">{{ room_row({"orig": "", "name": "", "area": "", "points": "", "has_readings": False, "errors": {}}) }}</template>
-      <p class="hint">“手动点数”一般留空。使用面积≥{{ manual_area }}㎡ 的房间必须手动填写点数（会提示按规范算出的参考值）。
+      <p class="hint">“手动点数”一般留空。≥{{ manual_area }}㎡ 档的房间必须手动填写点数（1000㎡ 为 5 点，超过部分每增加 1000㎡ 增设 1 点）。
+        可以从 Excel 复制“房间名称、面积档”两列，点第一个房间名称框后粘贴；面积档写“500～1000”这样的档位，或直接写面积数字都可以。
         删除房间会同时删除该房间已录入的读数；调整顺序、改名不影响读数。</p>
     </section>
 

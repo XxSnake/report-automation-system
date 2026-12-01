@@ -66,7 +66,7 @@ def _project(**kwargs):
 def _project_17():
     """在样例后加一个 1500㎡ 的房间（手动设置 6 点），共 17 点。"""
     project = _project()
-    room = Room("房间D", D("1500"), points_override=6)
+    room = Room("房间D", "ge1000", points_override=6)
     room.readings = {k: (v * 2)[:6] for k, v in project.rooms[0].readings.items()}
     project.rooms.append(room)
     project.sampling_bands = ["lt50", "50-100", "500-1000", "ge1000"]
@@ -270,7 +270,7 @@ def test_sampling_summary_selected_bands():
 
 
 def test_sampling_summary_default_bands():
-    rooms = [Room("甲", D("30")), Room("乙", D("200"))]
+    rooms = [Room("甲", "lt50"), Room("乙", "100-500")]
     assert [(b.label, b.rooms) for b in sampling_summary(rooms)] == [("＜50㎡", 1), ("50～100㎡", 0), ("100～500㎡", 1)]
 
 
@@ -280,7 +280,7 @@ def test_sampling_summary_unselected_band_with_rooms():
 
 
 def test_sampling_summary_large_rooms():
-    rooms = [Room("甲", D("1500"), points_override=6), Room("乙", D("2600"), points_override=7)]
+    rooms = [Room("甲", "ge1000", points_override=6), Room("乙", "ge1000", points_override=7)]
     (band,) = sampling_summary(rooms, ["ge1000"])
     assert (band.label, band.rooms, band.points_per_room, band.points) == ("≥1000㎡", 2, (6, 7), 13)
 
@@ -313,23 +313,73 @@ def test_unselected_band_is_a_report_error():
 
 
 def test_cover_name_lines():
-    assert report.split_cover_name("示例工程") == ["示例工程", ""]
+    assert report.split_cover_name("示例工程") == ["示例工程"]  # 一行放得下只有一行
     long = "示例市示例区示例街道示例小区二期工程3#、5#楼及地下车库室内装饰装修工程（第一标段）"
     lines = report.split_cover_name(long)
     assert "".join(lines) == long and len(lines) == 3
-    assert lines[0].endswith("二期工程") and lines[1].startswith("3#")  # 不把"3#"拆开
+    assert lines[0].endswith("二期工程") and lines[1].startswith("3#、")  # 不拆开"3#"，"、"不放行首
+    assert report.split_cover_name("民用建筑工程室内环境空气污染物浓度检测") == ["民用建筑工程室内环境空气污染物浓度检测"]
+    assert report.split_cover_name("示例" * 9 + "示，例") == ["示例" * 9, "示，例"]  # "，"不放行首
 
 
-def test_cover_long_name_keeps_cover_height():
+def _cover_fields(doc):
+    """封面三栏的段落（含续行），直到 Logo 之前。"""
+    out = []
+    for p in doc.paragraphs:
+        if p.text.startswith("工程名称："):
+            out.append(p)
+            continue
+        if out and p._p.find(".//" + qn("w:drawing")) is not None:
+            break
+        if out and p.text.strip():
+            out.append(p)
+    return out
+
+
+def _underlined_tab_runs(p):
+    return [r for r in p.runs if r._r.find(qn("w:tab")) is not None and r.font.underline]
+
+
+def test_cover_underlines_aligned():
+    """工程名称、委托单位、检测类别：标签起点相同、值起点相同、下划线画到同一右端；续行与值起点对齐。"""
     project = _project()
     project.info.project_name = "示例" * 25  # 3 行
-    doc = _build(project).document
-    paragraphs = _body_paragraphs(doc)
-    start = next(i for i, t in enumerate(paragraphs) if t.startswith("工程名称：示例"))
-    assert "".join(paragraphs[start : start + 3]) == "工程名称：" + "示例" * 25
-    assert paragraphs[start + 3] == ""
-    short = _body_paragraphs(_build(_project()).document)
-    assert len(paragraphs) == len(short) + 1 - report._COVER_BLANKS_PER_LINE  # 多一行，去掉相应空段落
+    fields = _cover_fields(_build(project).document)
+    assert [p.text.rstrip("\t") for p in fields] == [
+        "工程名称：" + "示例" * 9 + "示", "例示例示例示例示例示例示例示例示例示例", "示例" * 6,
+        "委托单位：示例委托单位", "检测类别：民用建筑工程室内环境空气污染物浓度检测",
+    ]
+    for p in fields:
+        assert [s.position.twips for s in p.paragraph_format.tab_stops] == [report._COVER_LINE_END]
+        assert len(_underlined_tab_runs(p)) == 1  # 每行末尾一个带下划线的制表符
+        assert p.paragraph_format.first_line_indent.twips == 0
+    labels = [p for p in fields if "：" in p.text]
+    assert {p.paragraph_format.left_indent.twips for p in labels} == {report._COVER_LABEL_START}
+    for p in labels:
+        assert not p.runs[0].font.underline and p.runs[1].font.underline  # 标签无下划线，值有
+        assert p.runs[1].text.rstrip("\t") == p.text.rstrip("\t").split("：", 1)[1]  # 值前面没有空格
+    continuations = [p for p in fields if "：" not in p.text]
+    assert {p.paragraph_format.left_indent.twips for p in continuations} == {report._COVER_VALUE_START}
+
+
+def test_cover_short_name_has_one_underline_and_cover_height_kept():
+    short_doc = _build(_project()).document
+    fields = _cover_fields(short_doc)
+    assert [p.text.rstrip("\t") for p in fields] == ["工程名称：示例工程", "委托单位：示例委托单位", "检测类别：民用建筑工程室内环境空气污染物浓度检测"]
+    project = _project()
+    project.info.project_name = "示例" * 25  # 多 2 行
+    long_paragraphs = _body_paragraphs(_build(project).document)
+    # 每多一行去掉 2 个空段落，封面总高度不变
+    assert len(long_paragraphs) == len(_body_paragraphs(short_doc)) + 2 - 2 * report._COVER_BLANKS_PER_LINE
+
+
+def test_cover_page_has_no_header_line():
+    doc = _build(_project()).document
+    for p in doc.sections[0].first_page_header.paragraphs:
+        bottom = p._p.find(f"{qn('w:pPr')}/{qn('w:pBdr')}/{qn('w:bottom')}")
+        assert bottom is not None and bottom.get(qn("w:val")) == "nil"
+    for p in doc.sections[0].header.paragraphs:  # 第 2 页起保留（样式自带的下边框）
+        assert p._p.find(f"{qn('w:pPr')}/{qn('w:pBdr')}") is None
 
 
 # ---------------------------------------------------------------- 模拟项目
@@ -486,3 +536,35 @@ def test_report_problems_without_building_document(tmp_path):
     errors, _ = report.report_problems(_project(), make_settings(cover_logo="nope.png"), tmp_path)
     assert errors[0].startswith("封面 Logo图片不存在")
     assert report.report_problems(_project(), make_settings(), tmp_path)[0] == []
+
+
+def test_statement_and_standards_text():
+    """声明、检测依据（用户 2026-12-01 确定）：去掉 GB/T16129-1995；声明第 1、4、6 条；声明上方不空行。"""
+    doc = _build(_project()).document
+    paragraphs = doc.paragraphs
+    texts = [p.text for p in paragraphs]
+    assert "GB/T16129" not in _all_parts_text(doc)
+    i = texts.index("声明")
+    assert paragraphs[i].paragraph_format.page_break_before and texts[i - 1].strip()  # 前面没有空行
+    assert texts[i + 1] == "1.本检验检测报告无我公司“检测机构资质专用章”、“检测专用章”及“骑缝章”无效；"
+    assert texts[i + 4] == "4.未经本公司书面批准，不得部分复制检验检测报告（完整复制除外）；"
+    assert texts[i + 6] == "6." + report.STATEMENT_6
+    j = texts.index("三、检测依据")
+    assert [t[:2] for t in texts[j + 1 : j + 5]] == ["1.", "2.", "3.", "4."]
+    assert texts[j + 4] == "4. 设计图纸及相关技术资料。" and texts[j + 5] == "四、检测仪器"
+
+
+def test_signature_block():
+    """签字区：三条签名横线（带下划线的制表符），标签居中在各自横线下方；报告日期靠右。"""
+    doc = _build(_project()).document
+    paragraphs = doc.paragraphs
+    i = next(k for k, p in enumerate(paragraphs) if p.text.startswith("签字："))
+    sign, labels = paragraphs[i], paragraphs[i + 1]
+    assert [s.position.twips for s in sign.paragraph_format.tab_stops] == [x for slot in report._SIGN_SLOTS for x in slot]
+    assert [bool(r.font.underline) for r in sign.runs] == [False] + [False, True] * 3
+    centers = [(a + b) // 2 for a, b in report._SIGN_SLOTS]
+    assert [s.position.twips for s in labels.paragraph_format.tab_stops] == centers
+    assert labels.text.split("\t")[1:] == list(report._SIGN_LABELS)
+    date = next(p for p in paragraphs[i:] if p.text.startswith("报告日期："))
+    jc = date._p.find(f"{qn('w:pPr')}/{qn('w:jc')}")
+    assert jc is not None and jc.get(qn("w:val")) in ("right", "end")  # 靠右

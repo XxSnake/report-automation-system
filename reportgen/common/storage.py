@@ -27,7 +27,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # 2：室内空气测点读数改为按房间保存、参建单位改为 4 个固定角色（design.md §9）。
 #    版本 1 时尚无真实项目数据，不提供迁移，读到旧文件直接提示版本不受支持。
 # 3：室内空气色谱项目改为录入组分量（μg），去掉“名义体积”；提供 2 → 3 的迁移。
-SCHEMA_VERSION = 3
+# 4：室内空气房间由录入具体面积改为选择面积档；提供 3 → 4 的迁移。
+SCHEMA_VERSION = 4
 
 _ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 

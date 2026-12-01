@@ -35,12 +35,17 @@ def points_for_area(area_m2: Decimal | int | float | str) -> int:
 
 
 MANUAL_POINTS_AREA = 1000  # 面积达到该值（㎡）的房间，点数由检测人员手动设置
+MANUAL_BAND = "ge1000"
+MANUAL_POINTS_RULE = "1000㎡ 为 5 点，超过部分每增加 1000㎡ 增设 1 点，不足 1000㎡ 按 1000㎡ 计"
+# 各面积档的点数（与 points_for_area 一致）；≥1000㎡ 档手动设置
+BAND_POINTS = {"lt50": 1, "50-100": 2, "100-500": 3, "500-1000": 5}
 
 
 @dataclass
 class Room:
     name: str
-    area_m2: Decimal | None
+    # 使用面积所在的面积档（AREA_BANDS 的键，如 "500-1000"）。只需选档，不录具体面积（用户 2026-12-01 要求）
+    area_band: str | None = None
     points_override: int | None = None  # 需要时手动调整点数，平时为 None
     # 本房间各测点的原始读数：键为检测项目 key，值按本房间测点顺序排列，个数应等于 point_count。
     # 读数跟着房间走，调整房间顺序或删除房间时不会错位到别的房间（indoor-air.md §8）。
@@ -50,17 +55,18 @@ class Room:
 
     @property
     def point_count(self) -> int:
-        """点数：手动设置的优先；≥1000㎡ 的房间必须手动设置（用户确认，indoor-air.md §2）。"""
+        """点数：手动设置的优先；否则按面积档；≥1000㎡ 档必须手动设置（用户确认，indoor-air.md §2）。"""
         if self.points_override is not None:
             if self.points_override < 1:
                 raise ValueError(f"{self.name}：点数至少为 1")
             return self.points_override
-        if self.area_m2 is not None and to_decimal(self.area_m2) >= MANUAL_POINTS_AREA:
-            raise ValueError(
-                f"{self.name}：使用面积≥{MANUAL_POINTS_AREA}㎡，请手动设置点数"
-                f"（按 GB 50325-2020 计算为 {points_for_area(self.area_m2)} 点，供参考）"
-            )
-        return points_for_area(self.area_m2)
+        if self.area_band is None:
+            raise ValueError(f"{self.name}：未选择面积档")
+        if self.area_band not in BAND_POINTS and self.area_band != MANUAL_BAND:
+            raise ValueError(f"{self.name}：未知的面积档“{self.area_band}”")
+        if self.area_band == MANUAL_BAND:
+            raise ValueError(f"{self.name}：使用面积≥{MANUAL_POINTS_AREA}㎡，请手动设置点数（{MANUAL_POINTS_RULE}）")
+        return BAND_POINTS[self.area_band]
 
 
 @dataclass(frozen=True)
@@ -109,10 +115,38 @@ class BandCount:
 def area_band(area_m2: Decimal | int | float | str) -> str:
     """房间面积所在的面积档（AREA_BANDS 的键）。"""
     area = to_decimal(area_m2)
+    if area <= 0:
+        raise ValueError(f"房间面积必须大于 0，当前为 {area}")
     for key, _, low, high in AREA_BANDS:
         if area >= low and (high is None or area < high):
             return key
     raise ValueError(f"房间面积必须大于 0，当前为 {area}")
+
+
+_BAND_ALIASES = {
+    "lt50": ("<50", "＜50", "小于50", "50以下"),
+    "50-100": ("50-100", "50～100", "50~100", "50—100", "50至100"),
+    "100-500": ("100-500", "100～500", "100~500", "100—500", "100至500"),
+    "500-1000": ("500-1000", "500～1000", "500~1000", "500—1000", "500至1000"),
+    "ge1000": ("≥1000", ">=1000", "＞1000", ">1000", "1000以上", "大于1000"),
+}
+
+
+def parse_area_band(text: str) -> str | None:
+    """面积档的文字写法（如"500～1000㎡""＜50"、键名"500-1000"）或具体面积数字 → 面积档的键。
+    空文字返回 None；认不出时抛出 ValueError。"""
+    s = text.strip().replace(" ", "").replace("㎡", "").replace("m²", "").replace("m2", "").replace("平方米", "")
+    if not s:
+        return None
+    if s in AREA_BAND_KEYS:
+        return s
+    for key, aliases in _BAND_ALIASES.items():
+        if s in aliases:
+            return key
+    try:
+        return area_band(s)
+    except (ArithmeticError, ValueError):
+        raise ValueError(f"认不出面积档“{text.strip()}”") from None
 
 
 def sampling_summary(rooms: list[Room], bands: list[str] | tuple[str, ...] = DEFAULT_SAMPLING_BANDS) -> list[BandCount]:
@@ -125,9 +159,9 @@ def sampling_summary(rooms: list[Room], bands: list[str] | tuple[str, ...] = DEF
         raise ValueError(f"未知的面积档：{'、'.join(unknown)}")
     grouped: dict[str, list[Room]] = {key: [] for key in AREA_BAND_KEYS}
     for room in rooms:
-        if room.area_m2 is None:
-            raise ValueError(f"房间“{room.name}”未录入使用面积，无法统计抽样数量")
-        grouped[area_band(room.area_m2)].append(room)
+        if room.area_band not in grouped:
+            raise ValueError(f"房间“{room.name}”未选择面积档，无法统计抽样数量")
+        grouped[room.area_band].append(room)
     missing = [
         f"{label}（房间“{'”“'.join(r.name for r in grouped[key])}”）"
         for key, label, _, _ in AREA_BANDS

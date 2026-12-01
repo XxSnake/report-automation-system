@@ -21,7 +21,7 @@ from reportgen.report_types.indoor_air.standards import BuildingClass
 
 from . import sample_data as s
 
-ROOM_SPECS = [("房间A", "620.5"), ("房间B", "38"), ("房间C", "812")]
+ROOM_SPECS = [("房间A", "500-1000"), ("房间B", "lt50"), ("房间C", "500-1000")]  # 面积档：5、1、5 点
 RADON = [D(x) for x in "52.3 48.1 60.0 45.7 50.2 39.8 41.5 47.0 55.6 44.4 49.9".split()]
 
 
@@ -37,7 +37,7 @@ def point_readings() -> dict[str, list[D]]:
 
 def make_rooms() -> list[Room]:
     """3 个房间，按 sample_data.ROOM_OF_POINT 把读数分给各房间。"""
-    rooms = [Room(name, D(area)) for name, area in ROOM_SPECS]
+    rooms = [Room(name, band) for name, band in ROOM_SPECS]
     for key, values in point_readings().items():
         for room in rooms:
             room.readings[key] = []
