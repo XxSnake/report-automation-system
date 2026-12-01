@@ -2,7 +2,9 @@
 {% from "_macros.html" import input, params_fields, save_bar %}
 {% block title %}设置{% endblock %}
 {% block content %}
-<div class="page-head"><h1>设置</h1></div>
+<div class="page-head"><h1>设置</h1>
+  <nav class="jump">跳到：<a href="#indoor-air">室内空气检测</a> · <a href="#pile-low-strain">基桩低应变检测</a></nav>
+</div>
 <div class="flash flash-info">这些信息只保存在本机（<code>{{ settings_file }}</code>），不会上传。换电脑时把 data 文件夹一起拷过去即可。</div>
 {% if imported %}<div class="flash flash-ok">已导入本机设置，请核对下面的内容。如果之前已有设置，原设置已备份在 data 文件夹（settings.backup-日期.json）。</div>{% endif %}
 {% if import_error %}<div class="flash flash-error">导入失败：{{ import_error }}</div>{% endif %}
@@ -11,7 +13,7 @@
 <form method="post" action="/settings/import" enctype="multipart/form-data" class="card import-card">
   <div>
     <strong>导入本机设置</strong>
-    <p class="hint">选择之前保存的“本机设置.zip”，一次填好公司信息、Logo、固定仪器编号和各项目默认参数。
+    <p class="hint">选择之前保存的“本机设置.zip”，一次填好公司信息、Logo，以及各报告类型的编号前缀、仪器编号和默认参数。
       导入会替换当前设置，原设置自动备份到 data 文件夹。</p>
   </div>
   <div class="import-row">
@@ -22,17 +24,15 @@
 <form method="post" enctype="multipart/form-data" data-track autocomplete="off">
   <div class="cols-2">
     <fieldset class="card">
-      <legend>公司信息 <small>用于原始记录表抬头和报告封面、声明页</small></legend>
+      <legend>公司信息 <small>各报告类型共用：原始记录表抬头、报告封面、声明页</small></legend>
       {% for name, label in company_fields %}
         {{ input(name, label, values, errors, wide=True) }}
       {% endfor %}
-      {{ input("report_no_prefix", "报告编号前缀", values, errors, wide=True, placeholder="如 XX-KQHJ-",
-         hint="室内空气检测报告编号的固定部分（含末尾的“-”）。录入项目时只填后面的年份和序号，如 2026-022") }}
     </fieldset>
 
     <div>
       <fieldset class="card">
-        <legend>报告 Logo <small>未配置时报告中为灰色占位图</small></legend>
+        <legend>报告 Logo <small>各报告类型共用；未配置时报告中为灰色占位图</small></legend>
         {% for name, logo in logos.items() %}
         <div class="field logo-field {% if errors.get(name ~ '_file') %}has-error{% endif %}">
           <span class="label">{{ logo.label }}</span>
@@ -53,17 +53,39 @@
         <p class="hint">封面 Logo 框约 16.9 × 3.6 cm，页眉约 13.7 × 1.0 cm；图片保持原比例缩放到框内。</p>
       </fieldset>
 
-      <fieldset class="card">
-        <legend>固定仪器编号 <small>报告“检测仪器”一节使用</small></legend>
-        {% for key, label in report_instruments %}
-          {{ input("instrument_" ~ key, label ~ "编号", values, errors) }}
-        {% endfor %}
-      </fieldset>
     </div>
   </div>
 
-  <h2 class="section-title">各检测项目的默认参数 <small>新建项目时套用；已有项目中没填的仪器型号、编号也会自动用这里的值补上</small></h2>
+  <h2 class="section-title type-title" id="indoor-air">室内空气检测</h2>
+  <div class="cols-2">
+    <fieldset class="card">
+      <legend>报告编号</legend>
+      {{ input("report_no_prefix", "报告编号前缀", values, errors, wide=True, placeholder="如 XX-KQHJ-",
+         hint="室内空气检测报告编号的固定部分（含末尾的“-”）。录入项目时只填后面的年份和序号，如 2026-022") }}
+    </fieldset>
+    <fieldset class="card">
+      <legend>固定仪器编号 <small>报告“检测仪器”一节使用</small></legend>
+      {% for key, label in report_instruments %}
+        {{ input("instrument_" ~ key, label ~ "编号", values, errors) }}
+      {% endfor %}
+    </fieldset>
+  </div>
+  <h3 class="sub-title">各检测项目的默认参数 <small>新建项目时套用；已有项目中没填的仪器型号、编号也会自动用这里的值补上</small></h3>
   {{ params_fields(pollutants, Method, values, errors, differs) }}
+
+  <h2 class="section-title type-title" id="pile-low-strain">基桩低应变检测</h2>
+  <div class="cols-2">
+    <fieldset class="card">
+      <legend>报告编号</legend>
+      {{ input("pile_report_no_prefix", "报告编号前缀", values, errors, wide=True, placeholder="如 XX-DJJC-",
+         hint="低应变检测报告编号的固定部分（含末尾的“-”），与室内空气分开。录入项目时只填后面的年份和序号") }}
+    </fieldset>
+    <fieldset class="card">
+      <legend>检测仪器 <small>报告首页“检测仪器”和“六、检测设备”使用</small></legend>
+      {{ input("pile_instrument_model", "仪器型号", values, errors, placeholder="如 RSM-PRT(T)") }}
+      {{ input("pile_instrument_serial", "设备编号", values, errors) }}
+    </fieldset>
+  </div>
 
   {% call save_bar("保存设置") %}{% endcall %}
 </form>

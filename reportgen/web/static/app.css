@@ -247,3 +247,32 @@ table.points td:last-child { text-align: right; }
 .import-card { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 16px; }
 .import-card .hint { margin: 4px 0 0; }
 .import-row { display: flex; gap: 8px; align-items: center; }
+
+/* 首页：新建项目时选报告类型 */
+.new-project { display: flex; align-items: center; gap: 8px; }
+.new-project label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.new-project select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+.setup-later { margin: 0 0 10px; font-size: 13px; }
+.nowrap { white-space: nowrap; }
+
+/* 设置页：按报告类型分区 */
+.type-title { margin-top: 22px; padding-top: 12px; border-top: 2px solid var(--line); }
+.sub-title { font-size: 14px; margin: 4px 0 8px; }
+.sub-title small { font-weight: normal; color: var(--muted); font-size: 12px; margin-left: 6px; }
+
+/* 基桩低应变：导入数据 */
+.upload-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 8px; }
+.upload-item { border: 1px dashed var(--line); border-radius: 6px; padding: 10px 12px; }
+.upload-item.has-error { border-color: var(--danger); background: var(--error-bg); }
+.upload-name { font-weight: bold; margin-bottom: 4px; }
+.upload-current { margin-bottom: 6px; font-size: 13px; }
+.data-layout { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; align-items: start; }
+table.piles td, table.figures td { white-space: nowrap; }
+tr.severe td { background: var(--warn-bg); }
+tr.mismatch td { background: var(--error-bg); color: var(--danger); }
+.card-warn textarea, .field textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; resize: vertical; }
+table.stats { max-width: 560px; }
+dl.paragraphs dt { font-weight: bold; margin-top: 8px; }
+dl.paragraphs dd { margin: 4px 0 0; line-height: 1.8; }
+.jump { color: var(--muted); font-size: 13px; }
+.jump a { margin: 0 4px; }

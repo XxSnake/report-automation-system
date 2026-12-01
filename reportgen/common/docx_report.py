@@ -563,7 +563,7 @@ def replace_image(part, blip: etree._Element, path: Path) -> None:
     old = blip.get(qn("r:embed"))
     try:
         rid, image = part.get_or_add_image(str(path))
-    except UnrecognizedImageError:
+    except (UnrecognizedImageError, ValueError, IndexError, OSError):  # 文件损坏时 python-docx 抛出的异常种类不一
         raise ValidationError([f"Logo 图片格式无法识别：{path}"]) from None
     blip.set(qn("r:embed"), rid)
     part.drop_rel(old)

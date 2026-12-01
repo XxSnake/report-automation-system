@@ -1,4 +1,6 @@
-"""设置页：公司信息、Logo、固定仪器编号、各检测项目的默认参数。写入本机 data/settings.json。"""
+"""设置页：公司信息、Logo（各报告类型共用）；报告编号前缀、仪器编号、默认参数按报告类型分区。
+写入本机 data/settings.json。室内空气的输入框名称与原来相同，已有的设置文件不受影响；
+低应变的输入框带 pile_ 前缀，表单中没有这些输入框时不改动低应变的设置。"""
 
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ from reportgen.common.settings import (
 from reportgen.report_types.indoor_air import models
 from reportgen.report_types.indoor_air.report import REPORT_INSTRUMENTS, report_instruments, set_report_instruments
 from reportgen.report_types.indoor_air.standards import POLLUTANTS, Method
+from reportgen.report_types.pile_low_strain import models as pile_models
 
 from .forms import FormReader
 from .indoor_air import params_values, parse_params
@@ -57,6 +60,12 @@ def settings_values(settings: Settings) -> dict[str, str]:
     fixed = report_instruments(settings)
     for key, _ in REPORT_INSTRUMENTS:
         values[f"instrument_{key}"] = fixed.get(key, "")
+    model, serial = pile_models.instrument(settings)
+    values |= {
+        "pile_report_no_prefix": pile_models.report_no_prefix(settings),
+        "pile_instrument_model": model,
+        "pile_instrument_serial": serial,
+    }
     return values | params_values(models.default_params(settings))
 
 
@@ -125,6 +134,9 @@ async def save_settings_route(request: Request):
     set_report_instruments(settings, **{key: f.text(f"instrument_{key}") for key, _ in REPORT_INSTRUMENTS})
     models.set_report_no_prefix(settings, f.text("report_no_prefix"))
     models.set_default_params(settings, params)
+    if "pile_report_no_prefix" in form:  # 低应变分区（旧页面或只提交室内空气时不改动）
+        pile_models.set_report_no_prefix(settings, f.text("pile_report_no_prefix"))
+        pile_models.set_instrument(settings, f.text("pile_instrument_model"), f.text("pile_instrument_serial"))
 
     root.mkdir(parents=True, exist_ok=True)
     for name, _ in LOGO_FIELDS:

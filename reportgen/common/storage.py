@@ -113,12 +113,3 @@ class ProjectStore(Generic[T]):
     def delete(self, project_id: str) -> None:
         self.path_for(project_id).unlink()
 
-
-def read_report_type(path: Path) -> str | None:
-    """项目文件的报告类型（首页列出全部项目时用）；文件损坏、不是项目文件时为 None。"""
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    value = doc.get("report_type") if isinstance(doc, dict) else None
-    return value if isinstance(value, str) else None
