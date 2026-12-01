@@ -13,6 +13,7 @@
     <a href="/" {% if not project and request.url.path == '/' %}class="active"{% endif %}>项目列表</a>
     <a href="/settings" {% if request.url.path.startswith('/settings') %}class="active"{% endif %}>设置</a>
   </nav>
+  <button type="button" class="btn-exit" id="exit-app" title="关闭在后台运行的系统。再次使用时双击桌面上的“检测报告系统”">退出系统</button>
 </header>
 
 {% if project is defined and project %}

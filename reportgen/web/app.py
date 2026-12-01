@@ -8,8 +8,9 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import HTTPException
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from reportgen.common.storage import PROJECT_ROOT
@@ -20,6 +21,7 @@ from .templating import WEB_DIR, render
 DEFAULT_DATA_DIR = PROJECT_ROOT / "data"  # 项目文件和本机设置
 DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "output"  # 导出文件
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
+APP_ID = "reportgen"  # /api/health 返回，启动时据此判断端口上运行的是不是本系统
 
 
 class LocalOnlyMiddleware:
@@ -59,10 +61,24 @@ def create_app(
     app = FastAPI(title="检测报告自动生成系统", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.data_dir = Path(data_dir)
     app.state.output_dir = Path(output_dir)
+    app.state.request_shutdown = None  # 由 __main__.serve 设置：让服务结束
     app.add_middleware(LocalOnlyMiddleware, allowed_hosts=allowed_hosts)
     app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="static")
     app.include_router(indoor_air.router)
     app.include_router(settings_page.router)
+
+    @app.get("/api/health")
+    def health():
+        """启动时检查“系统是否已在运行”：已运行就直接打开浏览器，不重复启动。"""
+        return {"app": APP_ID, "data_dir": str(Path(data_dir).resolve())}
+
+    @app.post("/api/shutdown")
+    def shutdown(request: Request):
+        """页面上的“退出系统”：先返回响应，再让服务结束。"""
+        stop = request.app.state.request_shutdown
+        if stop is None:
+            return JSONResponse({"ok": False, "message": "当前运行方式不支持从页面退出"}, status_code=409)
+        return JSONResponse({"ok": True}, background=BackgroundTask(stop))
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):
