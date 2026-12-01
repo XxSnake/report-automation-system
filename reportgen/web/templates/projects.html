@@ -2,47 +2,57 @@
 {% block title %}项目列表{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>室内空气检测 · 项目列表</h1>
-  <form method="post" action="/indoor-air/new">
+  <h1>项目列表</h1>
+  <form method="post" action="/new" class="new-project">
+    <label>报告类型
+      <select name="report_type" required>
+        {% for t in report_types %}<option value="{{ t.key }}">{{ t.name }}</option>{% endfor %}
+      </select>
+    </label>
     <button class="btn btn-primary" type="submit">＋ 新建项目</button>
   </form>
 </div>
 {% if deleted %}<div class="flash flash-ok" data-autohide>已删除项目“{{ deleted }}”</div>{% endif %}
-{% if setup_missing %}
+{% if setup.incomplete %}
 <div class="flash flash-info">
   <strong>本机设置还没有填完。</strong>公司信息、Logo 和仪器编号只需设置一次，以后新建项目、导出报告都会自动套用。
   请到 <a href="/settings">设置</a> 页填写，或在设置页用“导入本机设置”选择之前保存的“本机设置.zip”一次导入。
-  <div class="muted">还缺：{{ setup_missing | join("、") }}</div>
+  {% if setup.shared %}<div class="muted">还缺（公司信息、Logo）：{{ setup.shared | join("、") }}</div>{% endif %}
+  {% for name, missing in setup.pending %}<div class="muted">还缺（{{ name }}）：{{ missing | join("、") }}</div>{% endfor %}
 </div>
 {% endif %}
+{% for name, missing in setup.later %}
+<p class="muted setup-later">{{ name }}的设置还空着（{{ missing | join("、") }}），开始做这类报告前请到 <a href="/settings">设置</a> 页填写。</p>
+{% endfor %}
 
 {% if rows %}
 <table class="table projects">
   <thead>
-    <tr><th>报告编号</th><th>工程名称</th><th>检测日期</th><th>类型</th><th>最后修改</th><th class="actions">操作</th></tr>
+    <tr><th>报告编号</th><th>工程名称</th><th>报告类型</th><th>检测日期</th><th>数据</th><th>最后修改</th><th class="actions">操作</th></tr>
   </thead>
   <tbody>
   {% for row in rows %}
     <tr>
       {% if row.error %}
-      <td colspan="5" class="muted">无法读取：{{ row.error }}（文件 data/{{ row.id }}.json）</td>
+      <td colspan="6" class="muted">无法读取：{{ row.error }}（{{ row.report_type }}，文件 data/{{ row.id }}.json）</td>
       <td class="actions">
-        <form method="post" action="/indoor-air/{{ row.id }}/delete" data-confirm="确定删除这个无法读取的项目文件吗？删除后不能恢复。">
+        <form method="post" action="{{ row.prefix }}/{{ row.id }}/delete" data-confirm="确定删除这个无法读取的项目文件吗？删除后不能恢复。">
           <button class="btn btn-small btn-danger" type="submit">删除</button>
         </form>
       </td>
       {% else %}
-      <td><a href="/indoor-air/{{ row.id }}/info">{{ row.report_no or "（未填写）" }}</a></td>
-      <td><a href="/indoor-air/{{ row.id }}/info">{{ row.project_name or "未命名项目" }}</a></td>
+      <td><a href="{{ row.prefix }}/{{ row.id }}/info">{{ row.report_no or "（未填写）" }}</a></td>
+      <td><a href="{{ row.prefix }}/{{ row.id }}/info">{{ row.project_name or "未命名项目" }}</a></td>
+      <td class="nowrap">{{ row.report_type }}</td>
       <td>{{ row.test_date or "—" }}</td>
       <td>{% if row.simulated %}<span class="tag tag-sim">模拟项目</span>{% else %}<span class="tag">实际检测</span>{% endif %}</td>
       <td class="muted">{{ row.modified }}</td>
       <td class="actions">
-        <a class="btn btn-small" href="/indoor-air/{{ row.id }}/info">打开</a>
-        <form method="post" action="/indoor-air/{{ row.id }}/copy" title="复制工程信息、房间和仪器参数，读数和日期不复制">
+        <a class="btn btn-small" href="{{ row.prefix }}/{{ row.id }}/info">打开</a>
+        <form method="post" action="{{ row.prefix }}/{{ row.id }}/copy" title="{{ row.copy_hint }}">
           <button class="btn btn-small" type="submit">复制</button>
         </form>
-        <form method="post" action="/indoor-air/{{ row.id }}/delete"
+        <form method="post" action="{{ row.prefix }}/{{ row.id }}/delete"
           data-confirm="确定删除项目“{{ row.project_name or row.report_no or '未命名项目' }}”吗？&#10;录入的全部数据都会删除，不能恢复。">
           <button class="btn btn-small btn-danger" type="submit">删除</button>
         </form>
@@ -54,7 +64,7 @@
 </table>
 {% else %}
 <div class="empty">
-  <p>还没有项目。点击右上角“新建项目”开始录入。</p>
+  <p>还没有项目。在右上角选择报告类型，点击“新建项目”开始录入。</p>
   <p class="muted">第一次使用请先到<a href="/settings">设置</a>页填写公司信息和仪器编号，导出报告时需要。</p>
 </div>
 {% endif %}
@@ -62,9 +72,10 @@
 <section class="note">
   <h2>说明</h2>
   <ul>
-    <li><b>复制</b>：用于同类工程，复制工程与单位信息、检测人员、工程类别、房间布点和仪器参数；报告编号、日期、温度气压和全部读数不复制。</li>
+    <li><b>复制</b>：用于同类工程。室内空气复制工程与单位信息、检测人员、工程类别、房间布点和仪器参数，报告编号、日期、温度气压和全部读数不复制；
+      基桩低应变复制工程与单位信息、检测人员、桩型和施工总根数，报告编号、日期和上传的文件不复制。</li>
     <li><b>模拟项目</b>：用于内部培训，导出文件带水印。模拟数据生成功能尚在开发中（路线图第 6 项）。</li>
-    <li>项目保存在本机 <code>data/</code> 目录，导出的文件同时保存在 <code>output/</code> 目录。</li>
+    <li>项目保存在本机 <code>data/</code> 目录（基桩低应变上传的原文件在 <code>data/项目编号/</code>），导出的文件同时保存在 <code>output/</code> 目录。</li>
   </ul>
 </section>
 {% endblock %}

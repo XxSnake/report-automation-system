@@ -15,7 +15,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from reportgen.common.storage import PROJECT_ROOT
 
-from . import indoor_air, settings_page
+from . import home, indoor_air, pile_low_strain, settings_page
 from .templating import WEB_DIR, render
 
 DEFAULT_DATA_DIR = PROJECT_ROOT / "data"  # 项目文件和本机设置
@@ -64,7 +64,9 @@ def create_app(
     app.state.request_shutdown = None  # 由 __main__.serve 设置：让服务结束
     app.add_middleware(LocalOnlyMiddleware, allowed_hosts=allowed_hosts)
     app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="static")
+    app.include_router(home.router)
     app.include_router(indoor_air.router)
+    app.include_router(pile_low_strain.router)
     app.include_router(settings_page.router)
 
     @app.get("/api/health")

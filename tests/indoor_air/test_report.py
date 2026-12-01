@@ -155,9 +155,14 @@ def test_known_template_errors_fixed(doc_11):
 
 
 def test_page_count_is_a_field(doc_11):
-    header = doc_11.sections[0].header._element
+    """封面不计页数（用户 2026-12-01 确定）：封面单独一节，正文一节从第 1 页编起，“共 N 页”为本节页数。"""
+    assert len(doc_11.sections) == 2
+    header = doc_11.sections[-1].header._element
     instr = [t.text.strip() for t in header.iter(qn("w:instrText"))]
-    assert instr == ["PAGE", "NUMPAGES"]
+    assert instr == ["PAGE", "SECTIONPAGES"]
+    body = doc_11.sections[-1]._sectPr
+    assert body.find(qn("w:pgNumType")).get(qn("w:start")) == "1" and body.find(qn("w:titlePg")) is None
+    assert report.estimated_pages(11) == 5 and report.estimated_pages(17) == 5
 
 
 def test_template_metadata_removed(doc_11):
@@ -378,7 +383,7 @@ def test_cover_page_has_no_header_line():
     for p in doc.sections[0].first_page_header.paragraphs:
         bottom = p._p.find(f"{qn('w:pPr')}/{qn('w:pBdr')}/{qn('w:bottom')}")
         assert bottom is not None and bottom.get(qn("w:val")) == "nil"
-    for p in doc.sections[0].header.paragraphs:  # 第 2 页起保留（样式自带的下边框）
+    for p in doc.sections[-1].header.paragraphs:  # 正文的页眉保留（样式自带的下边框）
         assert p._p.find(f"{qn('w:pPr')}/{qn('w:pBdr')}") is None
 
 
@@ -392,7 +397,7 @@ def test_simulated_project(tmp_path):
     doc = docx.Document(str(output.path))
     text = _all_parts_text(doc)
     assert "报告编号：MN-SN2026-001" in text
-    for header in (doc.sections[0].header, doc.sections[0].first_page_header):
+    for header in (doc.sections[-1].header, doc.sections[0].first_page_header):
         shapes = header._element.iter("{urn:schemas-microsoft-com:vml}shape")
         strings = [t.get("string") for shape in shapes for t in shape.iter("{urn:schemas-microsoft-com:vml}textpath")]
         assert strings == ["模拟数据·仅供培训"]
@@ -400,7 +405,7 @@ def test_simulated_project(tmp_path):
 
 
 def test_real_project_has_no_watermark(doc_11):
-    for header in (doc_11.sections[0].header, doc_11.sections[0].first_page_header):
+    for header in (doc_11.sections[-1].header, doc_11.sections[0].first_page_header):
         assert not list(header._element.iter("{urn:schemas-microsoft-com:vml}textpath"))
 
 
@@ -487,7 +492,7 @@ def test_logos_replaced(tmp_path):
     doc = output.document
     assert output.notices == []
     assert _image_blobs(doc.part) == [cover.read_bytes()]
-    assert _image_blobs(doc.sections[0].header.part) == [header.read_bytes()]
+    assert _image_blobs(doc.sections[-1].header.part) == [header.read_bytes()]
     (w, h, before, after), = _logo_frames(doc.part)
     assert abs(w - cover_w) <= cover_w * 0.01 and abs(h - cover_h) <= cover_h * 0.01
     assert not list(doc.part.element.iter(qn("a:srcRect")))  # 不沿用占位图的裁剪
@@ -545,7 +550,8 @@ def test_statement_and_standards_text():
     texts = [p.text for p in paragraphs]
     assert "GB/T16129" not in _all_parts_text(doc)
     i = texts.index("声明")
-    assert paragraphs[i].paragraph_format.page_break_before and texts[i - 1].strip()  # 前面没有空行
+    # 封面单独一节，“声明”从新的一节（新的一页）开始；前面没有空行
+    assert paragraphs[i - 1]._p.find(f"{qn('w:pPr')}/{qn('w:sectPr')}") is not None and texts[i - 1].strip()
     assert texts[i + 1] == "1.本检验检测报告无我公司“检测机构资质专用章”、“检测专用章”及“骑缝章”无效；"
     assert texts[i + 4] == "4.未经本公司书面批准，不得部分复制检验检测报告（完整复制除外）；"
     assert texts[i + 6] == "6." + report.STATEMENT_6

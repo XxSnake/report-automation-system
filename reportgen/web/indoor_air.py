@@ -1,4 +1,4 @@
-"""室内空气检测的页面：项目列表、项目信息、房间布点、检测数据、仪器参数、预览与导出。
+"""室内空气检测的页面：项目信息、房间布点、检测数据、仪器参数、预览与导出（项目列表在 home.py）。
 
 只做"表单 ↔ 录入数据"的转换和页面组织；校验、计算、输出全部调用 report_types.indoor_air 中的现有函数
 （models.validate、calc.calculate、calc.exceedances、render、report），不在这里另写规则。
@@ -12,7 +12,6 @@ import io
 import uuid
 import zipfile
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from decimal import Decimal
 from urllib.parse import quote
@@ -49,7 +48,7 @@ from reportgen.report_types.indoor_air.sampling import (
 from reportgen.report_types.indoor_air.standards import POLLUTANTS, BuildingClass, Method
 
 from .forms import FieldError, FormReader, fmt, parse_decimal, parse_int, split_names
-from .templating import data_dir, output_dir, render, settings_of, store
+from .templating import data_dir, download_headers, output_dir, render, settings_of, store
 
 router = APIRouter()
 
@@ -136,45 +135,7 @@ def room_point_info(room: Room) -> tuple[int | None, str]:
     return count, note
 
 
-# ---------------------------------------------------------------- 项目列表
-
-
-@dataclass
-class ProjectRow:
-    id: str
-    report_no: str = ""
-    project_name: str = ""
-    test_date: str = ""
-    simulated: bool = False
-    modified: str = ""
-    error: str = ""  # 无法读取时的原因
-
-
-@router.get("/")
-def project_list(request: Request):
-    s = store(request)
-    rows: list[tuple[float, ProjectRow]] = []
-    for project_id in s.list_ids():
-        mtime = s.path_for(project_id).stat().st_mtime
-        row = ProjectRow(project_id, modified=datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M"))
-        try:
-            p = s.load(project_id)
-        except (ValueError, KeyError) as e:
-            row.error = str(e)
-        else:
-            row.report_no = p.output_report_no
-            row.project_name = p.info.project_name
-            row.test_date = fmt(p.info.test_date)
-            row.simulated = p.simulated
-        rows.append((mtime, row))
-    rows.sort(key=lambda item: item[0], reverse=True)  # 最近修改的在前
-    return render(
-        request,
-        "projects.html",
-        rows=[row for _, row in rows],
-        deleted=request.query_params.get("deleted"),
-        setup_missing=report.setup_problems(settings_of(request), data_dir(request)),
-    )
+# ---------------------------------------------------------------- 新建、复制、删除（项目列表在 home.py）
 
 
 @router.post(f"{PREFIX}/new")
@@ -765,9 +726,3 @@ def export(request: Request, project_id: str, kind: str):
         media_type="application/zip",
         headers=download_headers(name),
     )
-
-
-def download_headers(name: str) -> dict[str, str]:
-    """下载文件名：中文名用 filename*（RFC 6266），另给一个纯 ASCII 的 filename 供不认 filename* 的浏览器使用。"""
-    fallback = "".join(c if c.isascii() and c.isprintable() and c not in '"\\' else "_" for c in name)
-    return {"Content-Disposition": f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name)}"}

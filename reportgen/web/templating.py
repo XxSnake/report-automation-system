@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse
@@ -50,3 +51,9 @@ def settings_of(request: Request) -> Settings:
 
 def render(request: Request, name: str, status_code: int = 200, **context) -> HTMLResponse:
     return templates.TemplateResponse(request, name, context, status_code=status_code)
+
+
+def download_headers(name: str) -> dict[str, str]:
+    """下载文件名：中文名用 filename*（RFC 6266），另给一个纯 ASCII 的 filename 供不认 filename* 的浏览器使用。"""
+    fallback = "".join(c if c.isascii() and c.isprintable() and c not in '"\\' else "_" for c in name)
+    return {"Content-Disposition": f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name)}"}

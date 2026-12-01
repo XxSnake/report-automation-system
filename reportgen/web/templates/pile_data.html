@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}导入数据{% endblock %}
+{% block content %}
+{% for kind, messages in upload_errors.items() %}
+<div class="flash flash-error">
+  {% if kind %}<strong>{{ file_names[kind] }}读取失败，没有保存：</strong>{% endif %}
+  {% for m in messages %}<div>{{ m }}</div>{% endfor %}
+</div>
+{% endfor %}
+
+<form method="post" enctype="multipart/form-data" class="card upload-card">
+  <h2>上传仪器软件导出的文件 <small>都是 .docx；可以只传一个，重新上传会覆盖原来的文件</small></h2>
+  <div class="upload-grid">
+    {% for kind, name, _ in file_kinds %}
+    <div class="upload-item {% if upload_errors.get(kind) %}has-error{% endif %}">
+      <div class="upload-name">{{ loop.index }}. {{ name }}</div>
+      {% set f = project.files.get(kind) %}
+      {% if f %}
+        <div class="upload-current">已上传：<a href="{{ base }}/files/{{ kind }}">{{ f.filename }}</a>
+          <span class="muted">（{{ f.uploaded_at.replace("T", " ") }}）</span></div>
+      {% else %}
+        <div class="upload-current muted">还没有上传</div>
+      {% endif %}
+      <input type="file" name="{{ kind }}_file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+    </div>
+    {% endfor %}
+  </div>
+  <div class="save-bar">
+    <button type="submit" class="btn btn-primary">上传并读取</button>
+    <span class="muted">文件只当数据读取，不执行宏；单个文件不超过 {{ max_mb }} MB。原文件保存在本机 data 文件夹，用于重新生成报告。</span>
+  </div>
+</form>
+
+{% if problems %}
+<section class="card card-error">
+  <h2>需要处理（{{ problems | length }} 项）</h2>
+  <ul class="problems">{% for m in problems %}<li>{{ m }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% if warnings %}
+<section class="card card-warn">
+  <h2>请核对（{{ warnings | length }} 项）<small>不影响导出，报告按文件原样输出</small></h2>
+  <ul class="problems">{% for m in warnings %}<li>{{ m }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% if inputs.summary and inputs.waveforms and not problems and not warnings %}
+<div class="flash flash-ok">两个文件都已读取：{{ inputs.summary.piles | length }} 根桩，{{ inputs.waveforms.blocks | length }} 张波形图，数量一致。</div>
+{% endif %}
+
+<div class="data-layout">
+  <section class="card">
+    <h2>结果汇总表 {% if inputs.summary %}<small>{{ inputs.summary.piles | length }} 根桩{% if category_counts %}：{% for c, n in category_counts if n %}{{ c.label }} {{ n }} 根{% if not loop.last %}，{% endif %}{% endfor %}{% endif %}</small>{% endif %}</h2>
+    {% if inputs.summary %}
+    <div class="table-scroll">
+    <table class="table result piles">
+      <thead><tr><th>序号</th><th>桩号</th><th>测试日期</th><th>桩长(m)</th><th>桩径(mm)</th><th>强度</th><th>波速(m/s)</th><th>桩身完整性</th><th>类别</th></tr></thead>
+      <tbody>
+      {% for p in inputs.summary.piles %}
+        <tr class="{% if p.category.severe %}severe{% endif %}">
+          <td>{{ p.seq }}</td><td>{{ p.pile_no }}</td><td>{{ p.test_date_text }}</td><td>{{ p.length }}</td><td>{{ p.diameter }}</td>
+          <td>{{ p.strength }}</td><td>{{ p.wave_speed }}</td><td class="left">{{ p.integrity }}</td><td>{{ p.category.value }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="muted">上传后在这里显示读出的每根桩。</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>波形图与桩的对应 <small>按顺序：第 n 张图对应汇总表第 n 根桩</small></h2>
+    {% if figures %}
+    <div class="table-scroll">
+    <table class="table result figures">
+      <thead><tr><th>波形图</th><th></th><th>汇总表桩号</th><th>图中标注的桩号</th></tr></thead>
+      <tbody>
+      {% for r in figures %}
+        <tr class="{% if r.mismatch %}mismatch{% endif %}">
+          <td>第 {{ r.number }} 张图</td><td>→</td>
+          <td>{{ r.pile_no or "（汇总表没有第 " ~ r.number ~ " 根）" }}</td>
+          <td>{% if r.label is none %}<span class="muted">{% if inputs.waveforms and r.number <= inputs.waveforms.blocks | length %}读不到{% else %}（没有这张图）{% endif %}</span>{% else %}{{ r.label }}{% if r.mismatch %} ≠{% endif %}{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="muted">两个文件都上传后在这里核对对应关系。</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

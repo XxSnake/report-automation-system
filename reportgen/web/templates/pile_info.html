@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_macros.html" import input, save_bar %}
+{% block title %}项目信息{% endblock %}
+{% block content %}
+{% if errors %}<div class="flash flash-error">有输入格式不对，请按红色提示修改后再保存。</div>{% endif %}
+<form method="post" data-track autocomplete="off">
+  <div class="cols-2">
+    <fieldset class="card">
+      <legend>报告与工程</legend>
+      {% set no_hint = "只填前缀后面的年份和序号，如 2026-001" if report_no_prefix else "可在“设置”页填写固定前缀，以后只录入年份和序号" %}
+      {{ input("report_no", "报告编号", values, errors, prefix=report_no_prefix, placeholder="2026-001" if report_no_prefix else "", hint=no_hint) }}
+      {{ input("project_name", "工程名称", values, errors, wide=True, hint="" if values.get("project_name") else "上传结果汇总表时，用表中的“工程名称”预填") }}
+      {{ input("project_address", "工程地址", values, errors, wide=True) }}
+      {{ input("client", "委托单位", values, errors, wide=True) }}
+      {{ input("client_phone", "联系电话", values, errors, hint="可以不填，报告中填“/”") }}
+    </fieldset>
+
+    <fieldset class="card">
+      <legend>参建单位 <small>未填写的在报告中填“/”；设计单位有多家时用“、”连接</small></legend>
+      {% for attr, role in participant_roles %}
+        {{ input("participant_" ~ attr, role, values, errors, wide=True) }}
+      {% endfor %}
+    </fieldset>
+
+    <fieldset class="card">
+      <legend>检测</legend>
+      {{ input("inspectors", "检测人员", values, errors, wide=True, hint="多人用顿号“、”或空格分开") }}
+      {% set date_hint = "留空时取结果汇总表的测试日期" ~ ("：" ~ summary_dates if summary_dates else "（还没有上传）") ~ "。也可填多个日期（用“、”分开），或起止“2026-10-13～2026-10-15”" %}
+      {{ input("test_dates", "检测日期", values, errors, wide=True, placeholder=summary_dates.replace(".", "-") if summary_dates else "", hint=date_hint) }}
+      {{ input("report_date", "报告日期", values, errors, type="date") }}
+    </fieldset>
+
+    <fieldset class="card">
+      <legend>桩基信息 <small>桩径、桩长、强度等级取自结果汇总表</small></legend>
+      {{ input("pile_type_1", "桩型", values, errors, wide=True, placeholder="如 旋挖钻孔灌注桩", required=True) }}
+      {{ input("pile_type_2", "第二种桩型", values, errors, wide=True, hint="一个工程一般一种桩型，有两种时才填；报告中用“、”连接") }}
+      {{ input("total_piles", "施工总根数", values, errors, num=True, unit="根", required=True, hint="用于计算抽检比例") }}
+      {{ input("strength_percent", "检测时混凝土强度达到设计强度的", values, errors, num=True, positive=True, unit="%", required=True) }}
+    </fieldset>
+  </div>
+
+  {% if severe_piles %}
+  <fieldset class="card card-warn">
+    <legend>Ⅲ、Ⅳ类桩的补充结论 <small>结果汇总表中有 {{ severe_piles | length }} 根Ⅲ类或Ⅳ类桩：{% for p in severe_piles %}{{ p.pile_no }}（{{ p.category.value }}类）{% if not loop.last %}、{% endif %}{% endfor %}</small></legend>
+    <label class="field wide">
+      <span class="label">补充结论</span>
+      <span class="control"><textarea name="supplement" rows="3" placeholder="如：建议对××桩采用钻芯法或高应变法进一步验证。">{{ values.get("supplement", "") }}</textarea></span>
+      <span class="hint">接在首页“检测结论”和“八、结论”的后面。可以不填。</span>
+    </label>
+  </fieldset>
+  {% endif %}
+
+  {% call save_bar() %}{% endcall %}
+</form>
+{% endblock %}
