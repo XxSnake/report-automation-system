@@ -207,7 +207,7 @@ def is_blank(p: etree._Element) -> bool:
     """没有文字、图片、分页符、分节符的空段落。"""
     if text(p).strip():
         return False
-    return not any(p.iter(qn("w:drawing"), qn("w:pict"), qn("w:br"), qn("w:sectPr")))
+    return next(p.iter(qn("w:drawing"), qn("w:pict"), qn("w:br"), qn("w:sectPr")), None) is None
 
 
 def page_break_before(body: etree._Element, p: etree._Element) -> None:
@@ -499,11 +499,13 @@ def remove_header_line(paragraphs: Iterable[Paragraph]) -> None:
             ppr.insert(0, bdr)
 
 
-def use_page_count_field(header: etree._Element, cached: str, field_name: str = "NUMPAGES") -> None:
+def use_page_count_field(
+    header: etree._Element, cached: str, field_name: str = "NUMPAGES", display: str | None = None
+) -> None:
     """页眉“共 N 页”的 N 是写死的文字，改为页数域（内容变长时总页数随之变化）。
 
     field_name 一般为 NUMPAGES（全文总页数）；封面单独一节、页码从正文重新编起时用 SECTIONPAGES（本节页数）。
-    cached 为模板中写死的页数，用于核对模板。
+    cached 为模板中写死的页数，用于核对模板；display 为域的缓存值（不重新计算域的软件显示它），默认同 cached。
     """
     seen_total = False
     for run in header.iter(W_R):
@@ -531,7 +533,7 @@ def use_page_count_field(header: etree._Element, cached: str, field_name: str = 
             instr.text = f" {field_name} "
             instr.set(qn("xml:space"), "preserve")
             cached_t = etree.Element(W_T)
-            cached_t.text = cached
+            cached_t.text = cached if display is None else display
             new_runs = [field_run(fld_char("begin")), field_run(instr), field_run(fld_char("separate")),
                         field_run(cached_t), field_run(fld_char("end"))]
             for r in reversed(new_runs):
