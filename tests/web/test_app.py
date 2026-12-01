@@ -616,3 +616,14 @@ def test_rooms_page_has_band_dropdown(client, dirs):
     assert '<option value="500-1000" selected>500～1000㎡（5 点）</option>' in html
     assert '<option value="ge1000" >≥1000㎡（手动填点数）</option>' in html or "≥1000㎡（手动填点数）" in html
     assert [r.area_band for r in store(dirs).load(project_id).rooms] == ["500-1000", "lt50", "500-1000"]
+
+
+def test_static_files_have_version(client):
+    """脚本、样式地址带内容摘要，程序更新后浏览器不会用缓存里的旧文件。"""
+    import re
+
+    html = client.get("/").text
+    for name in ("app.js", "app.css"):
+        m = re.search(rf'/static/{name}\?v=([0-9a-f]{{10}})', html)
+        assert m, name
+        assert client.get(f"/static/{name}?v={m.group(1)}").status_code == 200
