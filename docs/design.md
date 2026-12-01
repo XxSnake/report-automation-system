@@ -84,6 +84,8 @@ report-automation-system/
 ├── AGENTS.md                 开发约定（Codex 自动读取）
 ├── CLAUDE.md                 引用 AGENTS.md（Claude 自动读取）
 ├── README.md
+├── 启动录入界面.bat         Windows 双击启动（第一次自动安装并在桌面放快捷方式）
+├── 启动录入界面.command     Mac 双击启动（同上）
 ├── pyproject.toml
 ├── docs/
 │   ├── design.md             本文档
