@@ -14,6 +14,7 @@
 - [设计说明](docs/design.md)：架构、目录结构、模块约定、决策记录、路线图
 - [室内空气检测业务规则](docs/report-types/indoor-air.md)
 - [基桩低应变检测业务规则](docs/report-types/pile-low-strain.md)
+- [基桩静载试验业务规则](docs/report-types/pile-static-load.md)（需求已确认，尚未开发）
 - [开发约定](AGENTS.md)：人、Claude、Codex 共用
 
 ## 使用：在浏览器中录入
