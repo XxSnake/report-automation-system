@@ -15,7 +15,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from reportgen.common.storage import PROJECT_ROOT
 
-from . import home, indoor_air, pile_low_strain, settings_page
+from . import home, indoor_air, pile_low_strain, pile_static_load, settings_page
 from .version import RUNNING_VERSION
 from .templating import WEB_DIR, render
 
@@ -68,6 +68,7 @@ def create_app(
     app.include_router(home.router)
     app.include_router(indoor_air.router)
     app.include_router(pile_low_strain.router)
+    app.include_router(pile_static_load.router)
     app.include_router(settings_page.router)
 
     @app.get("/api/health")

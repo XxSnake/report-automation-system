@@ -3,7 +3,7 @@
 {% block title %}设置{% endblock %}
 {% block content %}
 <div class="page-head"><h1>设置</h1>
-  <nav class="jump">跳到：<a href="#indoor-air">室内空气检测</a> · <a href="#pile-low-strain">基桩低应变检测</a></nav>
+  <nav class="jump">跳到：<a href="#indoor-air">室内空气检测</a> · <a href="#pile-low-strain">基桩低应变检测</a> · <a href="#pile-static-load">基桩静载试验</a></nav>
 </div>
 <div class="flash flash-info">这些信息只保存在本机（<code>{{ settings_file }}</code>），不会上传。换电脑时把 data 文件夹一起拷过去即可。</div>
 {% if imported %}<div class="flash flash-ok">已导入本机设置，请核对下面的内容。如果之前已有设置，原设置已备份在 data 文件夹（settings.backup-日期.json）。</div>{% endif %}
@@ -84,6 +84,23 @@
       <legend>检测仪器 <small>报告首页“检测仪器”和“六、检测设备”使用</small></legend>
       {{ input("pile_instrument_model", "仪器型号", values, errors, placeholder="如 RSM-PRT(T)") }}
       {{ input("pile_instrument_serial", "设备编号", values, errors) }}
+    </fieldset>
+  </div>
+
+  <h2 class="section-title type-title" id="pile-static-load">基桩静载试验</h2>
+  <div class="cols-2">
+    <fieldset class="card">
+      <legend>报告编号</legend>
+      {{ input("static_report_no_prefix", "报告编号前缀", values, errors, wide=True, placeholder="如 XX-JZJC-",
+         hint="静载试验报告编号的固定部分（含末尾的“-”），与其他报告类型分开。录入项目时只填后面的年份和序号") }}
+    </fieldset>
+    <fieldset class="card">
+      <legend>检测仪器清单 <small>报告首页“检测仪器”；新建项目时套用，每个项目可修改</small></legend>
+      <label class="field wide">
+        <span class="label">检测仪器</span>
+        <span class="control"><textarea name="static_instruments" rows="4" placeholder="每行一项，如：&#10;百分表（0～50mm）：……&#10;千斤顶（320t）及压力表（0～100MPa）：……">{{ values.get("static_instruments", "") }}</textarea></span>
+        <span class="hint">每行一项，报告中逐行列出。</span>
+      </label>
     </fieldset>
   </div>
 
