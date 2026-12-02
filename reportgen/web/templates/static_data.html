@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}导入数据{% endblock %}
+{% block content %}
+{% if upload_errors %}
+<div class="flash flash-error">{% for m in upload_errors %}<div>{{ m }}</div>{% endfor %}</div>
+{% endif %}
+
+<form method="post" action="{{ base }}/upload" enctype="multipart/form-data" class="card upload-card">
+  <h2>上传仪器软件导出的文件 <small>每根桩一个 .docx，可以一次选多个，也可以分几次追加</small></h2>
+  <input type="file" name="files" multiple accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+  <div class="save-bar">
+    <button type="submit" class="btn btn-primary">上传并读取</button>
+    <span class="muted">文件只当数据读取，不执行宏；单个文件不超过 {{ max_mb }} MB。桩按桩号中的数字排序。原文件保存在本机 data 文件夹，用于重新生成报告。</span>
+  </div>
+</form>
+
+{% if problems %}
+<section class="card card-error">
+  <h2>需要处理（{{ problems | length }} 项）</h2>
+  <ul class="problems">{% for m in problems %}<li>{{ m }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% if warnings %}
+<section class="card card-warn">
+  <h2>请核对（{{ warnings | length }} 项）<small>不影响导出；荷载、沉降以文件为准</small></h2>
+  <ul class="problems">{% for m in warnings %}<li>{{ m }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% if form_errors %}<div class="flash flash-error">有输入格式不对，请按红色提示修改后再保存。</div>{% endif %}
+
+<section class="card">
+  <h2>各桩数据 {% if rows %}<small>{{ rows | length }} 根桩；Ra 默认取“项目信息”中的值{% if project.ra is none %}（还没有填写）{% endif %}，个别桩不同时在这里改</small>{% endif %}</h2>
+  {% if rows %}
+  <form method="post" action="{{ base }}/piles" data-track autocomplete="off">
+  <div class="table-scroll">
+  <table class="table result piles">
+    <thead><tr>
+      <th>桩号</th><th>测试日期</th><th>桩长(m)</th><th>桩径(mm)</th><th>分级荷载(kN)</th><th>最大试验荷载(kN)</th><th>最大沉降量(mm)</th>
+      <th>Ra(kN)</th>{% if pile_types | length > 1 %}<th>桩型</th>{% endif %}<th>是否破坏</th><th>极限承载力(kN)</th><th>相应沉降量(mm)</th><th>文件</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+      {% set i = loop.index0 %}
+      {# 格式有错退回本页时，显示刚才填的内容（form_values），否则显示已保存的 #}
+      {% set failed = (form_values.get('failed-' ~ i) == '1') if form_values else r.setting.failed %}
+      {% set ra_value = form_values.get('ra-' ~ i, '') if form_values else (num(r.ra) if r.ra is not none else '') %}
+      {% set ult_value = form_values.get('ultimate-' ~ i, '') if form_values else (num(r.setting.ultimate) if r.setting.ultimate is not none else '') %}
+      {% set set_value = form_values.get('settlement-' ~ i, '') if form_values else (num(r.setting.settlement) if r.setting.settlement is not none else '') %}
+      <tr class="{% if failed %}severe{% elif r.possible_failure %}mismatch{% endif %}">
+        <td><input type="hidden" name="pile_no-{{ i }}" value="{{ r.test.pile_no }}">{{ r.test.pile_no }}</td>
+        <td>{{ r.test.test_date_text }}</td><td>{{ num(r.test.length) }}</td><td>{{ num(r.test.diameter) }}</td>
+        <td>{{ num(r.test.step_load) }}</td><td>{{ num(r.test.max_load) }}</td><td>{{ num(r.test.max_settlement) }}</td>
+        <td class="{% if form_errors.get('ra-' ~ i) %}has-error{% endif %}">
+          <input name="ra-{{ i }}" value="{{ ra_value }}" data-num data-positive inputmode="decimal" size="6"
+            {% if r.setting.ra is not none %}class="differs" title="与项目的 Ra 不同"{% endif %}>
+          <div class="msg">{{ form_errors.get('ra-' ~ i, '') }}</div>
+        </td>
+        {% if pile_types | length > 1 %}
+        <td><select name="pile_type-{{ i }}">{% for t in pile_types %}<option {% if t == r.pile_type %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></td>
+        {% endif %}
+        <td class="left">
+          <label class="inline"><input type="checkbox" name="failed-{{ i }}" value="1" {% if failed %}checked{% endif %}> 破坏</label>
+          {% for reason in r.possible_failure %}<div class="warn small">可能破坏：{{ reason }}</div>{% endfor %}
+        </td>
+        {% if failed %}
+        <td class="{% if form_errors.get('ultimate-' ~ i) %}has-error{% endif %}">
+          <input name="ultimate-{{ i }}" value="{{ ult_value }}" data-num data-positive inputmode="decimal" size="6"
+            placeholder="{{ num(r.result.ultimate) if r.result else '' }}">
+          <div class="msg">{{ form_errors.get('ultimate-' ~ i, '') }}</div>
+        </td>
+        <td class="{% if form_errors.get('settlement-' ~ i) %}has-error{% endif %}">
+          <input name="settlement-{{ i }}" value="{{ set_value }}" data-num inputmode="decimal" size="6"
+            placeholder="{{ num(r.result.settlement) if r.result else '' }}">
+          <div class="msg">{{ form_errors.get('settlement-' ~ i, '') }}</div>
+        </td>
+        {% else %}
+        <td>{{ r.result.ultimate_text if r.result else "" }}</td><td>{{ num(r.result.settlement) if r.result else "" }}</td>
+        {% endif %}
+        <td class="left nowrap"><a href="{{ base }}/files/{{ r.file.stored }}">{{ r.file.filename }}</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="hint">“破坏”默认不勾选：系统按 JGJ 106-2014 提示“可能破坏”，由检测人员确认。勾选并保存后，极限承载力默认取破坏的前一级荷载、
+    相应沉降量取前一级的累计沉降（灰色数字）；缓变型等情况可以手动填写这两个数。未破坏的桩极限承载力写“≥最大试验荷载”。</p>
+  <div class="save-bar">
+    <button type="submit" class="btn btn-primary">保存</button>
+    <span class="dirty-note" hidden>有未保存的修改</span>
+    <span class="invalid-note" hidden></span>
+  </div>
+  </form>
+
+  <h3 class="sub-title">删除文件 <small>传错了可以删除后重新上传；同一桩号已填的 Ra、破坏等设置保留</small></h3>
+  <ul class="file-list">
+  {% for r in rows %}
+    <li>{{ r.test.pile_no }}：{{ r.file.filename }} <span class="muted">（{{ r.file.uploaded_at.replace("T", " ") }}）</span>
+      <form method="post" action="{{ base }}/files/{{ r.file.stored }}/delete" class="inline" data-confirm="删除 {{ r.test.pile_no }} 的文件“{{ r.file.filename }}”吗？">
+        <button type="submit" class="btn btn-small">删除</button></form></li>
+  {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">上传后在这里显示读出的每根桩。</p>
+  {% endif %}
+  {% set unread = project.files | length - rows | length %}
+  {% if unread > 0 %}
+  <h3 class="sub-title">读不出来的文件 <small>见上面“需要处理”的说明，删除后重新上传</small></h3>
+  <ul class="file-list">
+  {% set shown = rows | map(attribute="file.stored") | list %}
+  {% for f in project.files if f.stored not in shown %}
+    <li>{{ f.filename }}
+      <form method="post" action="{{ base }}/files/{{ f.stored }}/delete" class="inline" data-confirm="删除文件“{{ f.filename }}”吗？">
+        <button type="submit" class="btn btn-small">删除</button></form></li>
+  {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endblock %}

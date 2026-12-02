@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}预览与导出{% endblock %}
+
+{% macro problem_list(items) -%}
+<ul class="problems">
+  {% for item in items %}
+  <li><span>{{ item.message }}</span> <a href="{{ item.link }}">去“{{ item.page_name }}”修改 →</a></li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{% block content %}
+{% for e in export_errors %}<div class="flash flash-error">导出失败：{{ e }}</div>{% endfor %}
+
+<div class="preview-layout">
+  <section class="card export-card">
+    <h2>导出</h2>
+    <div class="export-buttons">
+      {% if not input_errors and not report_errors %}
+        <a class="btn btn-primary" href="{{ base }}/export/report" data-download>下载检验检测报告（Word）</a>
+      {% else %}
+        <button class="btn btn-primary" disabled title="请先处理下面列出的问题">下载检验检测报告（Word）</button>
+      {% endif %}
+    </div>
+    <p class="muted">文件名：{{ report_name }}。导出的文件同时保存在 <code>output/</code> 目录。附件直接插入仪器文件中的汇总表和原始曲线图。</p>
+  </section>
+
+  {% if input_errors %}
+  <section class="card card-error">
+    <h2>录入未完成（{{ input_errors | length }} 项）<small>处理完才能导出</small></h2>
+    {{ problem_list(input_errors) }}
+  </section>
+  {% endif %}
+
+  {% if report_errors %}
+  <section class="card card-error">
+    <h2>导出还缺少的信息</h2>
+    {{ problem_list(report_errors) }}
+  </section>
+  {% endif %}
+
+  {% if warnings %}
+  <section class="card card-warn">
+    <h2>请核对（{{ warnings | length }} 项）<small>不影响导出</small></h2>
+    <ul class="problems">{% for w in warnings %}<li>{{ w }} <a href="{{ base }}/data">去“导入数据”查看 →</a></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  {% if notices %}
+  <section class="card card-info">
+    <h2>提示</h2>
+    <ul class="problems">{% for n in notices %}<li>{{ n }} <a href="/settings">去“设置”上传 →</a></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  {% if not input_errors and not report_errors and not warnings %}
+  <div class="flash flash-ok">录入完整，可以导出。</div>
+  {% endif %}
+</div>
+
+<section class="card">
+  <h2>单桩竖向抗压静载试验结果表 <small>与报告相同</small></h2>
+  {% if preview %}
+  {% set s = preview.statistics %}
+  <div class="table-scroll">
+  <table class="table result">
+    <thead><tr><th>桩号</th><th>桩长(m)</th><th>桩径(mm)</th><th>设计极限承载力(kN)</th><th>最大试验荷载(kN)</th><th>最大沉降量(mm)</th>
+      <th>极限承载力(kN)</th><th>相应沉降量(mm)</th><th>桩型</th><th>备注</th></tr></thead>
+    <tbody>
+    {% for r in preview.results %}
+      <tr class="{% if r.failed %}severe{% endif %}"><td>{{ r.pile_no }}</td><td>{{ num(r.length) }}</td><td>{{ num(r.diameter) }}</td><td>{{ r.design_text }}</td>
+        <td>{{ num(r.max_load) }}</td><td>{{ num(r.max_settlement) }}</td><td>{{ r.ultimate_text }}</td><td>{{ num(r.settlement) }}</td>
+        <td>{{ r.pile_type }}</td><td>{{ r.remark }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="muted">检测 {{ s.tested }} 根，施工 {{ s.total }} 根，抽检比例 {{ percent_text(s.ratio) }}（GB/T 8170 修约到两位小数）。检测日期（首页写法）：{{ preview.test_date }}</p>
+  {% else %}
+  <p class="muted">录入完整后在这里显示。</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>报告中生成的文字 <small>与导出的报告相同</small></h2>
+  {% if preview %}
+  {% set t = preview.paragraphs %}
+  <dl class="paragraphs">
+    <dt>首页 · 检测结论</dt><dd>{{ t.conclusion_summary }}</dd><dd>{{ t.conclusion_summary_result }}</dd>
+    <dt>一、工程概况</dt><dd>{{ t.overview_parties }}</dd><dd>{{ t.overview_piles }}</dd><dd>{{ t.overview_commission }}</dd>
+    <dt>九、检测结果</dt>{% for p in t.results %}<dd>{{ p }}</dd>{% endfor %}
+    <dt>十、试验结论</dt><dd>{{ t.conclusion_final }}</dd><dd>{{ t.conclusion_final_result }}</dd>
+  </dl>
+  {% else %}
+  <p class="muted">录入完整后在这里显示。</p>
+  {% endif %}
+</section>
+{% endblock %}
