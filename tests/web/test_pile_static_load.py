@@ -22,13 +22,12 @@ STATIC_SETTINGS = {
     "static_gauge_spec-1": "0～50mm", "static_gauge_serial-1": "BF-02",
     "static_gauge_spec-2": "", "static_gauge_serial-2": "",  # 空行忽略
     "static_gauge_spec-3": "0～30mm", "static_gauge_serial-3": "BF-03",
-    "static_jack_spec-0": "320t", "static_jack_serial-0": "QJD-01",
-    "static_pgauge_spec-0": "0～100MPa", "static_pgauge_serial-0": "YLB-01",
-    "static_jack_spec-1": "", "static_jack_serial-1": "", "static_pgauge_spec-1": "", "static_pgauge_serial-1": "",
+    "static_jack_spec-0": "320t", "static_pgauge_spec-0": "0～100MPa", "static_jack_serial-0": "QJD-01",
+    "static_jack_spec-1": "", "static_pgauge_spec-1": "", "static_jack_serial-1": "",
 }
 GAUGE_1 = "g|0～50mm|BF-01"
 GAUGE_3 = "g|0～30mm|BF-03"
-JACK_1 = "j|320t|QJD-01|0～100MPa|YLB-01"
+JACK_1 = "j|320t|0～100MPa|QJD-01"
 INFO_FORM = {
     "report_no": "2026-001",
     "project_name": "示例工程",
@@ -87,10 +86,19 @@ def test_settings_section(client, dirs, tmp_path):
     assert models.report_no_prefix(settings) == "XX-JZJC-"
     assert models.fixed_instruments(settings) == "静载荷测试仪：示例主机"
     assert [(g.spec, g.serial) for g in models.dial_gauges(settings)] == [("0～50mm", "BF-01"), ("0～50mm", "BF-02"), ("0～30mm", "BF-03")]
-    assert models.jack_sets(settings) == [models.JackSet("320t", "QJD-01", "0～100MPa", "YLB-01")]
+    assert models.jack_sets(settings) == [models.JackSet("320t", "0～100MPa", "QJD-01")]
     html = client.get("/settings").text
     assert "基桩静载试验" in html and 'value="BF-03"' in html
-    assert 'name="static_gauge_serial-6"' in html and 'name="static_gauge_serial-7"' not in html  # 3 块 + 4 行空白
+    assert 'name="static_gauge_serial-3"' in html and 'name="static_gauge_serial-4"' not in html  # 3 块 + 1 行空白
+    assert 'data-add-row="static-gauges"' in html and 'data-add-row="static-jacks"' in html
+    # 用“增加一行”添加的行（序号接着往下排）照常保存
+    data = COMPANY_FORM | full_settings_params() | STATIC_SETTINGS | {
+        "static_gauge_spec-4": "0～50mm", "static_gauge_serial-4": "BF-04",
+        "static_jack_spec-2": "500t", "static_pgauge_spec-2": "0～60MPa", "static_jack_serial-2": "QJD-02"}
+    assert client.post("/settings", data=data).status_code == 303
+    settings = load_settings(dirs[0])
+    assert [g.serial for g in models.dial_gauges(settings)] == ["BF-01", "BF-02", "BF-03", "BF-04"]
+    assert [j.serial for j in models.jack_sets(settings)] == ["QJD-01", "QJD-02"]
     # 不含静载输入框的提交不改动静载的设置
     client.post("/settings", data=COMPANY_FORM | full_settings_params())
     assert models.report_no_prefix(load_settings(dirs[0])) == "XX-JZJC-"
@@ -114,7 +122,7 @@ def test_full_flow(client, dirs, tmp_path):
     assert client.post(f"/pile-static-load/{project_id}/info", data=info).status_code == 303
     project = load(dirs, project_id)
     assert [g.serial for g in project.dial_gauges] == ["BF-01", "BF-03"]  # 按设置中的顺序
-    assert project.jack_sets == [models.JackSet("320t", "QJD-01", "0～100MPa", "YLB-01")]
+    assert project.jack_sets == [models.JackSet("320t", "0～100MPa", "QJD-01")]
     assert project.info.report_no == "XX-JZJC-2026-001" and str(project.ra) == "2500"
     assert "2023.09.01、2023.09.08、2023.09.11、2023.09.12" in client.get(f"/pile-static-load/{project_id}/info").text
 
@@ -137,7 +145,7 @@ def test_full_flow(client, dirs, tmp_path):
     assert out.is_file()
     cells = "\n".join(c.text for t in docx.Document(str(out)).tables for row in t.rows for c in row.cells)
     assert "检测员甲、检测员乙" in cells
-    assert "百分表（0～50mm）：BF-01\n百分表（0～30mm）：BF-03\n千斤顶（320t）及压力表（0～100MPa）：QJD-01、YLB-01\n静载荷测试仪：示例主机" in cells
+    assert "百分表（0～50mm）：BF-01\n百分表（0～30mm）：BF-03\n千斤顶（320t）及压力表（0～100MPa）：QJD-01\n静载荷测试仪：示例主机" in cells
 
 
 def test_manual_values_for_failed_pile(client, dirs):
@@ -218,11 +226,11 @@ def test_settings_instrument_errors(client, dirs):
     data = COMPANY_FORM | full_settings_params() | STATIC_SETTINGS | {
         "static_gauge_serial-1": "BF-01",  # 编号重复
         "static_gauge_spec-2": "0～50mm",  # 有规格没编号
-        "static_jack_serial-1": "QJD-02",  # 只填了千斤顶
+        "static_jack_spec-1": "500t",  # 有规格没编号
     }
     r = client.post("/settings", data=data)
     assert r.status_code == 400
-    assert "编号“BF-01”重复" in r.text and "请填写编号" in r.text and "千斤顶编号和压力表编号都要填写" in r.text
+    assert "编号“BF-01”重复" in r.text and r.text.count("请填写编号") == 2
     assert models.dial_gauges(load_settings(dirs[0])) == []  # 有错时不保存
 
 

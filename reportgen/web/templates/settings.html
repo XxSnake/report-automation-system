@@ -106,7 +106,7 @@
   <div class="cols-2">
     <fieldset class="card">
       <legend>百分表 <small>录入全部，每份报告在“项目信息”页勾选。同规格的在报告中合并成一行</small></legend>
-      <table class="table instrument-table">
+      <table class="table instrument-table" id="static-gauges">
         <thead><tr><th>规格</th><th>编号</th></tr></thead>
         <tbody>
         {% for i in range(static_gauge_rows) %}
@@ -119,28 +119,27 @@
         {% endfor %}
         </tbody>
       </table>
-      <p class="hint">报告中写作“百分表（0～50mm）：编号1、编号2……”。要删除某块，清空这一行再保存；行不够时先保存，会再出现空行。</p>
+      <button type="button" class="btn btn-small" data-add-row="static-gauges">＋ 增加一行</button>
+      <p class="hint">报告中写作“百分表（0～50mm）：编号1、编号2……”。要删除某块，清空这一行再保存。</p>
     </fieldset>
     <fieldset class="card">
-      <legend>千斤顶及压力表 <small>固定配套，每套一行；每份报告勾选</small></legend>
-      <table class="table instrument-table">
-        <thead><tr><th>千斤顶规格</th><th>千斤顶编号</th><th>压力表规格</th><th>压力表编号</th></tr></thead>
+      <legend>千斤顶及压力表 <small>固定配套，每套一行、共用一个编号；每份报告勾选</small></legend>
+      <table class="table instrument-table" id="static-jacks">
+        <thead><tr><th>千斤顶规格</th><th>压力表规格</th><th>编号</th></tr></thead>
         <tbody>
         {% for i in range(static_jack_rows) %}
           <tr>
             <td><input name="static_jack_spec-{{ i }}" value="{{ values.get('static_jack_spec-' ~ i, '') }}" placeholder="320t"></td>
+            <td><input name="static_pgauge_spec-{{ i }}" value="{{ values.get('static_pgauge_spec-' ~ i, '') }}" placeholder="0～100MPa"></td>
             <td class="{% if errors.get('static_jack_serial-' ~ i) %}has-error{% endif %}">
               <input name="static_jack_serial-{{ i }}" value="{{ values.get('static_jack_serial-' ~ i, '') }}">
               <div class="msg">{{ errors.get('static_jack_serial-' ~ i, '') }}</div></td>
-            <td><input name="static_pgauge_spec-{{ i }}" value="{{ values.get('static_pgauge_spec-' ~ i, '') }}" placeholder="0～100MPa"></td>
-            <td class="{% if errors.get('static_pgauge_serial-' ~ i) %}has-error{% endif %}">
-              <input name="static_pgauge_serial-{{ i }}" value="{{ values.get('static_pgauge_serial-' ~ i, '') }}">
-              <div class="msg">{{ errors.get('static_pgauge_serial-' ~ i, '') }}</div></td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
-      <p class="hint">报告中每套一行：“千斤顶（320t）及压力表（0～100MPa）：千斤顶编号、压力表编号”。</p>
+      <button type="button" class="btn btn-small" data-add-row="static-jacks">＋ 增加一行</button>
+      <p class="hint">报告中每套一行：“千斤顶（320t）及压力表（0～100MPa）：编号”。要删除某套，清空这一行再保存。</p>
     </fieldset>
   </div>
 

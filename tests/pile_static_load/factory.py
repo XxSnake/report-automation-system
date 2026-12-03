@@ -19,7 +19,7 @@ SAMPLE_FILES = ("pile_324.docx", "pile_76.docx", "pile_255.docx", "pile_115.docx
 
 
 GAUGES = [models.DialGauge("0～50mm", f"BF-0{i}") for i in range(1, 7)]
-JACKS = [models.JackSet("320t", "QJD-01", "0～100MPa", "YLB-01"), models.JackSet("500t", "QJD-02", "0～60MPa", "YLB-02")]
+JACKS = [models.JackSet("320t", "0～100MPa", "QJD-01"), models.JackSet("500t", "0～60MPa", "QJD-02")]
 
 
 def sample_settings() -> Settings:
