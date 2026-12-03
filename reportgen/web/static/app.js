@@ -478,10 +478,33 @@ function initExit() {
   });
 }
 
+// ---------------------------------------------------------------- 表格“增加一行”
+
+// <button data-add-row="表格 id">：复制表格最后一行、清空内容，输入框名称末尾的序号改为新行的序号（name-0、name-1……连续）
+function initAddRow() {
+  document.querySelectorAll("button[data-add-row]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const tbody = document.getElementById(button.dataset.addRow).querySelector("tbody");
+      const last = tbody.querySelector("tr:last-child");
+      const row = last.cloneNode(true);
+      const index = tbody.querySelectorAll("tr").length;
+      row.querySelectorAll("input").forEach((input) => {
+        input.name = input.name.replace(/-\d+$/, `-${index}`);
+        input.value = "";
+      });
+      row.querySelectorAll(".has-error").forEach((el) => el.classList.remove("has-error"));
+      row.querySelectorAll(".msg").forEach((el) => (el.textContent = ""));
+      tbody.appendChild(row);
+      row.querySelector("input").focus();
+    });
+  });
+}
+
 // ---------------------------------------------------------------- 启动
 
 initNumberInputs();
 initTrackedForms();
 initConfirmForms();
+initAddRow();
 initFlash();
 initExit();

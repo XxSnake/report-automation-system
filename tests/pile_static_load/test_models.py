@@ -48,6 +48,16 @@ def test_old_instrument_text_is_kept():
     assert models.from_dict(d).fixed_instruments == "百分表：旧写法"
 
 
+def test_old_jack_set_with_two_serials():
+    """上一版千斤顶、压力表各有编号：合并为一个编号（相同的只写一次），内容不丢。"""
+    assert models.JackSet.from_dict({"jack_spec": "320t", "jack_serial": "QJD-01", "gauge_spec": "0～100MPa",
+                                     "gauge_serial": "YLB-01"}) == models.JackSet("320t", "0～100MPa", "QJD-01、YLB-01")
+    assert models.JackSet.from_dict({"jack_serial": "A", "gauge_serial": "A"}).serial == "A"
+    from reportgen.common.settings import Settings
+    s = Settings(report_types={models.REPORT_TYPE: {"jack_sets": [{"jack_serial": "Q1", "gauge_serial": "Y1"}, {}]}})
+    assert models.jack_sets(s) == [models.JackSet("", "", "Q1、Y1")]
+
+
 def test_pile_ra_and_type():
     project = models.StaticLoadProject(ra=D("2500"), pile_types=["灌注桩", "管桩"])
     project.piles["2#"] = models.PileSetting(ra=D("3000"), pile_type="管桩")

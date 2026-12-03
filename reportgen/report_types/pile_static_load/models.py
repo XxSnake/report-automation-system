@@ -84,16 +84,27 @@ class DialGauge:
 
 @dataclass(frozen=True)
 class JackSet:
-    """千斤顶及压力表（固定配套，作为一套勾选；用户 2026-12-03 确定）。"""
+    """千斤顶及压力表：固定配套，作为一套勾选，共用一个编号（用户 2026-12-03 确定）。"""
 
-    jack_spec: str  # 如“320t”
-    jack_serial: str
-    gauge_spec: str  # 如“0～100MPa”
-    gauge_serial: str
+    jack_spec: str  # 千斤顶规格，如“320t”
+    gauge_spec: str  # 压力表规格，如“0～100MPa”
+    serial: str  # 这一套的编号
 
     @property
     def key(self) -> str:
-        return f"{self.jack_serial}|{self.gauge_serial}"
+        return self.serial
+
+    @staticmethod
+    def from_dict(d: dict) -> "JackSet":
+        """读取保存的一套。上一版千斤顶、压力表各有编号（jack_serial、gauge_serial），合并为一个编号，内容不丢。"""
+        serial = _text(d.get("serial"))
+        if not serial:
+            old = [_text(d.get(k)) for k in ("jack_serial", "gauge_serial")]
+            serial = "、".join(dict.fromkeys(x for x in old if x))
+        return JackSet(_text(d.get("jack_spec")), _text(d.get("gauge_spec")), serial)
+
+    def to_dict(self) -> dict:
+        return {"jack_spec": self.jack_spec, "gauge_spec": self.gauge_spec, "serial": self.serial}
 
 
 @dataclass
@@ -177,9 +188,8 @@ def jack_sets(settings: Settings) -> list[JackSet]:
     items = _section(settings).get("jack_sets", [])
     if not isinstance(items, list):
         return []
-    return [JackSet(_text(i.get("jack_spec")), _text(i.get("jack_serial")), _text(i.get("gauge_spec")),
-                    _text(i.get("gauge_serial")))
-            for i in items if isinstance(i, dict) and (_text(i.get("jack_serial")) or _text(i.get("gauge_serial")))]
+    sets = [JackSet.from_dict(i) for i in items if isinstance(i, dict)]
+    return [j for j in sets if j.serial]
 
 
 def fixed_instruments(settings: Settings) -> str:
@@ -194,8 +204,7 @@ def set_instruments(settings: Settings, gauges: list[DialGauge], jacks: list[Jac
     section = settings.section(REPORT_TYPE)
     section.pop("instruments", None)  # 旧版的检测仪器清单，已改为 fixed_instruments
     section["dial_gauges"] = [{"spec": g.spec, "serial": g.serial} for g in gauges]
-    section["jack_sets"] = [{"jack_spec": j.jack_spec, "jack_serial": j.jack_serial,
-                             "gauge_spec": j.gauge_spec, "gauge_serial": j.gauge_serial} for j in jacks]
+    section["jack_sets"] = [j.to_dict() for j in jacks]
     section["fixed_instruments"] = normalize_lines(fixed)
 
 
@@ -352,8 +361,7 @@ def to_dict(project: StaticLoadProject) -> dict:
         "total_piles": project.total_piles,
         "ra": _dec(project.ra),
         "dial_gauges": [{"spec": g.spec, "serial": g.serial} for g in project.dial_gauges],
-        "jack_sets": [{"jack_spec": j.jack_spec, "jack_serial": j.jack_serial,
-                       "gauge_spec": j.gauge_spec, "gauge_serial": j.gauge_serial} for j in project.jack_sets],
+        "jack_sets": [j.to_dict() for j in project.jack_sets],
         "fixed_instruments": project.fixed_instruments,
         "files": [{"stored": f.stored, "filename": f.filename, "uploaded_at": f.uploaded_at} for f in project.files],
         "piles": {
@@ -394,8 +402,7 @@ def from_dict(d: dict) -> StaticLoadProject:
         total_piles=d.get("total_piles"),
         ra=_to_dec(d.get("ra"), "Ra"),
         dial_gauges=[DialGauge(g.get("spec", ""), g.get("serial", "")) for g in d.get("dial_gauges", [])],
-        jack_sets=[JackSet(j.get("jack_spec", ""), j.get("jack_serial", ""), j.get("gauge_spec", ""),
-                           j.get("gauge_serial", "")) for j in d.get("jack_sets", [])],
+        jack_sets=[JackSet.from_dict(j) for j in d.get("jack_sets", [])],
         # 旧版项目的“检测仪器”（instruments，多行文字）当作固定文字，内容不丢；新增字段有默认值，不升 schema_version
         fixed_instruments=d.get("fixed_instruments", d.get("instruments", "")),
         files=[PileFile(f.get("stored", ""), f.get("filename", ""), f.get("uploaded_at", "")) for f in d.get("files", [])],
