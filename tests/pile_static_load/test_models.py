@@ -17,13 +17,35 @@ def test_round_trip(tmp_path):
     assert loaded.ra == D("2500") and loaded.total_piles == 400
     assert loaded.piles == {"76#": project.piles["76#"]}
     assert [f.filename for f in loaded.files] == [f.filename for f in project.files]
-    assert loaded.instruments.startswith("百分表")
+    assert loaded.dial_gauges == project.dial_gauges and loaded.jack_sets == project.jack_sets
+    assert loaded.fixed_instruments == "静载荷测试仪：示例主机 1"
     assert loaded.info == project.info
 
 
-def test_new_project_takes_instruments_from_settings():
-    assert models.new_project(sample_settings()).instruments == models.instruments(sample_settings())
-    assert models.new_project().instruments == ""
+def test_new_project_takes_fixed_instruments_from_settings():
+    """新建项目只套用固定文字；百分表、千斤顶及压力表每份报告勾选，默认不勾。"""
+    project = models.new_project(sample_settings())
+    assert project.fixed_instruments == "静载荷测试仪：示例主机 1"
+    assert project.dial_gauges == [] and project.jack_sets == []
+    assert models.new_project().fixed_instruments == ""
+
+
+def test_instrument_settings_round_trip():
+    from .factory import GAUGES, JACKS
+    s = sample_settings()
+    assert models.dial_gauges(s) == GAUGES and models.jack_sets(s) == JACKS
+    assert "instruments" not in s.report_types[models.REPORT_TYPE]
+
+
+def test_old_instrument_text_is_kept():
+    """上一版的“检测仪器清单”（多行文字）：设置和项目中都当作固定文字读取，内容不丢。"""
+    from reportgen.common.settings import Settings
+    s = Settings(report_types={models.REPORT_TYPE: {"instruments": "百分表：旧写法"}})
+    assert models.fixed_instruments(s) == "百分表：旧写法" and models.dial_gauges(s) == []
+    d = models.to_dict(models.StaticLoadProject())
+    del d["fixed_instruments"], d["dial_gauges"], d["jack_sets"]
+    d["instruments"] = "百分表：旧写法"
+    assert models.from_dict(d).fixed_instruments == "百分表：旧写法"
 
 
 def test_pile_ra_and_type():
@@ -70,6 +92,9 @@ def test_validate(tmp_path):
         "项目信息：施工总根数（3）小于检测根数（4）",
         "项目信息未填写设计单桩竖向抗压承载力特征值 Ra",
     ]
+    project.dial_gauges, project.jack_sets = [], []
+    errors = models.validate(project, models.load_inputs(project, tmp_path))
+    assert errors[-2:] == ["项目信息未勾选百分表", "项目信息未勾选千斤顶及压力表"]
     empty = models.StaticLoadProject()
     assert models.validate(empty, models.Inputs())[0] == "导入数据：还没有上传仪器文件"
 
@@ -83,5 +108,5 @@ def test_manual_values_must_come_in_pairs(tmp_path):
 
 def test_setup_problems():
     from reportgen.common.settings import Settings
-    assert models.type_setup_problems(Settings()) == ["报告编号前缀", "检测仪器清单"]
+    assert models.type_setup_problems(Settings()) == ["报告编号前缀", "百分表", "千斤顶及压力表"]
     assert models.type_setup_problems(sample_settings()) == []

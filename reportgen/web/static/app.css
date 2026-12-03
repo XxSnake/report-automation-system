@@ -284,3 +284,8 @@ input.differs { background: #fff7d6; }
 .file-list li { margin: 4px 0; }
 form.inline { display: inline; }
 .warn.small { font-size: 12px; white-space: normal; max-width: 260px; }
+.instrument-table input { width: 100%; box-sizing: border-box; }
+.instrument-table td { padding: 2px 4px; }
+.check-list { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 8px; }
+.check-list label.inline { white-space: nowrap; }
+.field.wide .check-list input[type=checkbox] { width: auto; }

@@ -153,21 +153,43 @@ def info_values(project: StaticLoadProject, prefix: str) -> dict[str, str]:
         "pile_type_2": project.pile_types[1] if len(project.pile_types) > 1 else "",
         "total_piles": fmt(project.total_piles),
         "ra": fmt(project.ra),
-        "instruments": project.instruments,
+        "fixed_instruments": project.fixed_instruments,
     }
     for attr, _ in PARTICIPANT_ROLES:
         values[f"participant_{attr}"] = getattr(info.participants, attr)
     return values
 
 
-def _info_page(request, project, values, errors, status_code=200):
+def instrument_options(project: StaticLoadProject, settings) -> tuple[list, list]:
+    """项目信息页可勾选的百分表、千斤顶及压力表：本机设置中的全部，加上本项目已勾选、但设置中已删除或改了的
+    （仍显示为勾选，旧项目的仪器不会因为改了设置而丢失）。"""
+    gauges = models.dial_gauges(settings)
+    gauges += [g for g in project.dial_gauges if g not in gauges]
+    jacks = models.jack_sets(settings)
+    jacks += [j for j in project.jack_sets if j not in jacks]
+    return gauges, jacks
+
+
+def option_value(item) -> str:
+    """勾选框的值：由规格和编号组成（不用序号，设置在两次打开之间变了也不会勾错）。"""
+    if isinstance(item, models.DialGauge):
+        return f"g|{item.spec}|{item.serial}"
+    return f"j|{item.jack_spec}|{item.jack_serial}|{item.gauge_spec}|{item.gauge_serial}"
+
+
+def _info_page(request, project, values, errors, status_code=200, checked=None):
     inputs = models.load_inputs(project, data_dir(request))
+    settings = settings_of(request)
+    gauges, jacks = instrument_options(project, settings)
     return project_page(
         request, project, "info", "static_info.html", inputs=inputs, status_code=status_code,
         values=values, errors=errors, participant_roles=PARTICIPANT_ROLES,
         report_no_prefix=models.report_no_prefix(settings_of(request)),
         test_dates=calc.date_header_text(inputs.dates),
-        default_instruments=models.instruments(settings_of(request)),
+        gauge_options=gauges, jack_options=jacks, settings_gauges=models.dial_gauges(settings),
+        settings_jacks=models.jack_sets(settings),
+        option_value=option_value,
+        checked=checked if checked is not None else {option_value(x) for x in project.dial_gauges + project.jack_sets},
     )
 
 
@@ -184,9 +206,14 @@ async def save_info(request: Request, project_id: str):
     report_date = f.date("report_date")
     total = f.integer("total_piles", minimum=1)
     ra = f.decimal("ra", positive=True)
+    checked = set(f.form.getlist("gauge")) | set(f.form.getlist("jack"))
     if f.errors:
-        return _info_page(request, project, f.raw(), f.errors, status_code=400)
+        return _info_page(request, project, f.raw(), f.errors, status_code=400, checked=checked)
 
+    # 勾选的仪器按页面上的顺序（本机设置中的顺序）保存，规格和编号复制进项目
+    gauges, jacks = instrument_options(project, settings_of(request))
+    project.dial_gauges = [g for g in gauges if option_value(g) in checked]
+    project.jack_sets = [j for j in jacks if option_value(j) in checked]
     info = project.info
     info.report_no = join_report_no(models.report_no_prefix(settings_of(request)), f.text("report_no"))
     info.project_name = f.text("project_name")
@@ -200,7 +227,7 @@ async def save_info(request: Request, project_id: str):
     project.pile_types = [t for t in (f.text("pile_type_1"), f.text("pile_type_2")) if t]
     project.total_piles = total
     project.ra = ra
-    project.instruments = models.normalize_lines(f.text("instruments"))
+    project.fixed_instruments = models.normalize_lines(f.text("fixed_instruments"))
     store(request).save(project)
     return saved_redirect(project, "info")
 

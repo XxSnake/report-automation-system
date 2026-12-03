@@ -157,3 +157,20 @@ def test_percent_rounding_same_as_low_strain():
 def test_num_has_no_exponent():
     assert calc.num(D("2.5E+3") * 2) == "5000"
     assert calc.num(D("24.50")) == "24.50"
+
+
+def test_instrument_lines():
+    """检测仪器（用户 2026-12-03 确定）：同规格百分表合并一行，编号按勾选顺序用“、”连接；千斤顶及压力表每套一行；
+    最后是固定文字。没有规格时不写括号。"""
+    from reportgen.report_types.pile_static_load.models import DialGauge, JackSet
+    gauges = [DialGauge("0～50mm", "BF-01"), DialGauge("0～30mm", "BF-09"), DialGauge("0～50mm", "BF-02"), DialGauge("", "BF-X")]
+    jacks = [JackSet("320t", "QJD-01", "0～100MPa", "YLB-01"), JackSet("", "QJD-02", "", "YLB-02")]
+    assert calc.instrument_lines(gauges, jacks, " 主机：A\n\n位移计：B ") == [
+        "百分表（0～50mm）：BF-01、BF-02",
+        "百分表（0～30mm）：BF-09",
+        "百分表：BF-X",
+        "千斤顶（320t）及压力表（0～100MPa）：QJD-01、YLB-01",
+        "千斤顶及压力表：QJD-02、YLB-02",
+        "主机：A",
+        "位移计：B",
+    ]
