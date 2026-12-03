@@ -95,12 +95,52 @@
          hint="静载试验报告编号的固定部分（含末尾的“-”），与其他报告类型分开。录入项目时只填后面的年份和序号") }}
     </fieldset>
     <fieldset class="card">
-      <legend>检测仪器清单 <small>报告首页“检测仪器”；新建项目时套用，每个项目可修改</small></legend>
+      <legend>检测仪器固定文字 <small>每份静载报告首页“检测仪器”都写，列在勾选的仪器后面；新建项目时套用</small></legend>
       <label class="field wide">
-        <span class="label">检测仪器</span>
-        <span class="control"><textarea name="static_instruments" rows="4" placeholder="每行一项，如：&#10;百分表（0～50mm）：……&#10;千斤顶（320t）及压力表（0～100MPa）：……">{{ values.get("static_instruments", "") }}</textarea></span>
-        <span class="hint">每行一项，报告中逐行列出。</span>
+        <span class="label">固定文字</span>
+        <span class="control"><textarea name="static_fixed_instruments" rows="3" placeholder="每行一项，如：静载荷测试仪：RS-JYC ……">{{ values.get("static_fixed_instruments", "") }}</textarea></span>
+        <span class="hint">每行一项，报告中逐行列出；不需要时留空。</span>
       </label>
+    </fieldset>
+  </div>
+  <div class="cols-2">
+    <fieldset class="card">
+      <legend>百分表 <small>录入全部，每份报告在“项目信息”页勾选。同规格的在报告中合并成一行</small></legend>
+      <table class="table instrument-table">
+        <thead><tr><th>规格</th><th>编号</th></tr></thead>
+        <tbody>
+        {% for i in range(static_gauge_rows) %}
+          <tr>
+            <td><input name="static_gauge_spec-{{ i }}" value="{{ values.get('static_gauge_spec-' ~ i, '') }}" placeholder="0～50mm"></td>
+            <td class="{% if errors.get('static_gauge_serial-' ~ i) %}has-error{% endif %}">
+              <input name="static_gauge_serial-{{ i }}" value="{{ values.get('static_gauge_serial-' ~ i, '') }}">
+              <div class="msg">{{ errors.get('static_gauge_serial-' ~ i, '') }}</div></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <p class="hint">报告中写作“百分表（0～50mm）：编号1、编号2……”。要删除某块，清空这一行再保存；行不够时先保存，会再出现空行。</p>
+    </fieldset>
+    <fieldset class="card">
+      <legend>千斤顶及压力表 <small>固定配套，每套一行；每份报告勾选</small></legend>
+      <table class="table instrument-table">
+        <thead><tr><th>千斤顶规格</th><th>千斤顶编号</th><th>压力表规格</th><th>压力表编号</th></tr></thead>
+        <tbody>
+        {% for i in range(static_jack_rows) %}
+          <tr>
+            <td><input name="static_jack_spec-{{ i }}" value="{{ values.get('static_jack_spec-' ~ i, '') }}" placeholder="320t"></td>
+            <td class="{% if errors.get('static_jack_serial-' ~ i) %}has-error{% endif %}">
+              <input name="static_jack_serial-{{ i }}" value="{{ values.get('static_jack_serial-' ~ i, '') }}">
+              <div class="msg">{{ errors.get('static_jack_serial-' ~ i, '') }}</div></td>
+            <td><input name="static_pgauge_spec-{{ i }}" value="{{ values.get('static_pgauge_spec-' ~ i, '') }}" placeholder="0～100MPa"></td>
+            <td class="{% if errors.get('static_pgauge_serial-' ~ i) %}has-error{% endif %}">
+              <input name="static_pgauge_serial-{{ i }}" value="{{ values.get('static_pgauge_serial-' ~ i, '') }}">
+              <div class="msg">{{ errors.get('static_pgauge_serial-' ~ i, '') }}</div></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <p class="hint">报告中每套一行：“千斤顶（320t）及压力表（0～100MPa）：千斤顶编号、压力表编号”。</p>
     </fieldset>
   </div>
 

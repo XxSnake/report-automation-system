@@ -31,11 +31,6 @@
         <span class="hint">不用填写：取上传文件中各桩的测试日期。</span>
       </div>
       {{ input("report_date", "报告日期", values, errors, type="date") }}
-      <label class="field wide">
-        <span class="label">检测仪器<em class="req">*</em></span>
-        <span class="control"><textarea name="instruments" rows="4">{{ values.get("instruments", "") }}</textarea></span>
-        <span class="hint">每行一项，报告首页“检测仪器”逐行列出。新建项目时取“设置”页的清单{% if not default_instruments %}（设置页还没有填写）{% endif %}，这里可以修改。</span>
-      </label>
     </fieldset>
 
     <fieldset class="card">
@@ -47,6 +42,36 @@
          hint="全部桩用这个值；个别桩不同时在“导入数据”页逐根修改。设计极限承载力 = 2Ra") }}
     </fieldset>
   </div>
+  <fieldset class="card">
+    <legend>检测仪器 <small>勾选本次使用的；报告首页“检测仪器”中同规格的百分表合并为一行，千斤顶及压力表每套一行，最后是固定文字</small></legend>
+    {% if not gauge_options and not jack_options %}
+    <p class="warn">“设置”页还没有录入百分表和千斤顶及压力表，请先到 <a href="/settings#pile-static-load">设置</a> 录入。</p>
+    {% endif %}
+    <div class="field wide">
+      <span class="label">百分表<em class="req">*</em></span>
+      <div class="check-list">
+      {% for g in gauge_options %}
+        <label class="inline"><input type="checkbox" name="gauge" value="{{ option_value(g) }}" {% if option_value(g) in checked %}checked{% endif %}>
+          {{ g.serial }}{% if g.spec %}（{{ g.spec }}）{% endif %}{% if g not in settings_gauges %} <span class="muted">设置中已没有</span>{% endif %}</label>
+      {% endfor %}
+      </div>
+    </div>
+    <div class="field wide">
+      <span class="label">千斤顶及压力表<em class="req">*</em></span>
+      <div class="check-list">
+      {% for j in jack_options %}
+        <label class="inline"><input type="checkbox" name="jack" value="{{ option_value(j) }}" {% if option_value(j) in checked %}checked{% endif %}>
+          千斤顶 {{ j.jack_serial }}{% if j.jack_spec %}（{{ j.jack_spec }}）{% endif %} + 压力表 {{ j.gauge_serial }}{% if j.gauge_spec %}（{{ j.gauge_spec }}）{% endif %}{% if j not in settings_jacks %} <span class="muted">设置中已没有</span>{% endif %}</label>
+      {% endfor %}
+      </div>
+    </div>
+    <label class="field wide">
+      <span class="label">固定文字</span>
+      <span class="control"><textarea name="fixed_instruments" rows="2">{{ values.get("fixed_instruments", "") }}</textarea></span>
+      <span class="hint">每行一项，每份报告都写。新建项目时取“设置”页的固定文字，这里可以修改。</span>
+    </label>
+  </fieldset>
+
   {% call save_bar() %}{% endcall %}
 </form>
 {% endblock %}

@@ -67,9 +67,56 @@ def settings_values(settings: Settings) -> dict[str, str]:
         "pile_instrument_model": model,
         "pile_instrument_serial": serial,
         "static_report_no_prefix": static_models.report_no_prefix(settings),
-        "static_instruments": static_models.instruments(settings),
+        "static_fixed_instruments": static_models.fixed_instruments(settings),
     }
+    for i, g in enumerate(static_models.dial_gauges(settings)):
+        values |= {f"static_gauge_spec-{i}": g.spec, f"static_gauge_serial-{i}": g.serial}
+    for i, j in enumerate(static_models.jack_sets(settings)):
+        values |= {f"static_jack_spec-{i}": j.jack_spec, f"static_jack_serial-{i}": j.jack_serial,
+                   f"static_pgauge_spec-{i}": j.gauge_spec, f"static_pgauge_serial-{i}": j.gauge_serial}
     return values | params_values(models.default_params(settings))
+
+
+# 静载的百分表、千斤顶及压力表：设置页每类列出已有的，另留几行空白用来添加（保存后再出现新的空白行）
+STATIC_BLANK_GAUGES = 4
+STATIC_BLANK_JACKS = 2
+
+
+def _row_count(values: dict, prefix: str) -> int:
+    n = 0
+    while f"{prefix}-{n}" in values:
+        n += 1
+    return n
+
+
+def parse_static_instruments(f: FormReader):
+    """设置页静载分区的百分表、千斤顶及压力表（空行忽略）。编号重复、有规格没编号时记到 f.errors。"""
+    gauges, jacks, seen = [], [], {}
+    i = 0
+    while f"static_gauge_serial-{i}" in f.form:
+        spec, serial = f.text(f"static_gauge_spec-{i}"), f.text(f"static_gauge_serial-{i}")
+        if serial:
+            if serial in seen:
+                f.errors[f"static_gauge_serial-{i}"] = f"编号“{serial}”重复"
+            seen[serial] = True
+            gauges.append(static_models.DialGauge(spec, serial))
+        elif spec:
+            f.errors[f"static_gauge_serial-{i}"] = "请填写编号（不用的行把规格也清空）"
+        i += 1
+    i, seen = 0, {}
+    while f"static_jack_serial-{i}" in f.form:
+        texts = [f.text(f"static_{k}-{i}") for k in ("jack_spec", "jack_serial", "pgauge_spec", "pgauge_serial")]
+        if texts[1] and texts[3]:
+            key = (texts[1], texts[3])
+            if key in seen:
+                f.errors[f"static_jack_serial-{i}"] = "这一套与上面的重复"
+            seen[key] = True
+            jacks.append(static_models.JackSet(*texts))
+        elif any(texts):
+            name = f"static_jack_serial-{i}" if not texts[1] else f"static_pgauge_serial-{i}"
+            f.errors[name] = "千斤顶编号和压力表编号都要填写（不用的行全部清空）"
+        i += 1
+    return gauges, jacks
 
 
 def _page(request: Request, settings: Settings, values, errors, status_code=200, import_error: str = ""):
@@ -99,6 +146,8 @@ def _page(request: Request, settings: Settings, values, errors, status_code=200,
         saved=request.query_params.get("saved") == "1",
         imported=request.query_params.get("imported") == "1",
         import_error=import_error,
+        static_gauge_rows=_row_count(values, "static_gauge_serial") + STATIC_BLANK_GAUGES,
+        static_jack_rows=_row_count(values, "static_jack_serial") + STATIC_BLANK_JACKS,
     )
 
 
@@ -114,6 +163,7 @@ async def save_settings_route(request: Request):
     form = await request.form()
     f = FormReader(form)
     params = parse_params(f)
+    static_gauges, static_jacks = parse_static_instruments(f)
 
     root = data_dir(request)
     uploads: dict[str, tuple[bytes, str]] = {}
@@ -142,7 +192,7 @@ async def save_settings_route(request: Request):
         pile_models.set_instrument(settings, f.text("pile_instrument_model"), f.text("pile_instrument_serial"))
     if "static_report_no_prefix" in form:  # 静载分区
         static_models.set_report_no_prefix(settings, f.text("static_report_no_prefix"))
-        static_models.set_instruments(settings, f.text("static_instruments"))
+        static_models.set_instruments(settings, static_gauges, static_jacks, f.text("static_fixed_instruments"))
 
     root.mkdir(parents=True, exist_ok=True)
     for name, _ in LOGO_FIELDS:

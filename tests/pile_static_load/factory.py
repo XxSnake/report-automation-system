@@ -18,6 +18,10 @@ FIXTURES = Path(__file__).parent / "fixtures"
 SAMPLE_FILES = ("pile_324.docx", "pile_76.docx", "pile_255.docx", "pile_115.docx")  # 故意不按桩号顺序
 
 
+GAUGES = [models.DialGauge("0～50mm", f"BF-0{i}") for i in range(1, 7)]
+JACKS = [models.JackSet("320t", "QJD-01", "0～100MPa", "YLB-01"), models.JackSet("500t", "QJD-02", "0～60MPa", "YLB-02")]
+
+
 def sample_settings() -> Settings:
     s = Settings(
         company="示例检测有限公司",
@@ -28,7 +32,7 @@ def sample_settings() -> Settings:
         company_fax="0000-0000001",
     )
     models.set_report_no_prefix(s, "SL-")
-    models.set_instruments(s, "百分表（0～50mm）：示例编号 1、2、3、4\n千斤顶（320t）及压力表（0～100MPa）：示例编号 5")
+    models.set_instruments(s, GAUGES, JACKS, "静载荷测试仪：示例主机 1")
     return s
 
 
@@ -47,6 +51,8 @@ def sample_project(root: Path, files=SAMPLE_FILES, ra: str | None = "2500") -> m
     project.pile_types = ["旋挖钻孔灌注桩"]
     project.total_piles = 400
     project.ra = Decimal(ra) if ra is not None else None
+    project.dial_gauges = GAUGES[:4]
+    project.jack_sets = JACKS[:1]
     for name in files:
         add_file(root, project, (FIXTURES / name).read_bytes(), name)
     return project

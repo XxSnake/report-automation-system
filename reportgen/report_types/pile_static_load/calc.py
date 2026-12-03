@@ -148,6 +148,32 @@ def pile_warnings(r: PileResult) -> list[str]:
     return warnings
 
 
+# ---------------------------------------------------------------- 检测仪器（用户 2026-12-03 确定）
+
+
+def _with_spec(name: str, spec: str) -> str:
+    return f"{name}（{spec}）" if spec else name
+
+
+def instrument_lines(dial_gauges: Iterable, jack_sets: Iterable, fixed: str) -> list[str]:
+    """首页“检测仪器”各行：同规格的百分表合并为一行，编号用“、”连接（按勾选顺序）；
+    千斤顶及压力表每套一行；最后是固定文字（多行时每行一行）。
+
+    dial_gauges 的元素有 spec、serial；jack_sets 的元素有 jack_spec、jack_serial、gauge_spec、gauge_serial。
+    """
+    lines = []
+    by_spec: dict[str, list[str]] = {}
+    for g in dial_gauges:
+        by_spec.setdefault(g.spec, []).append(g.serial)
+    for spec, serials in by_spec.items():
+        lines.append(f"{_with_spec('百分表', spec)}：{'、'.join(serials)}")
+    for j in jack_sets:
+        serials = "、".join(s for s in (j.jack_serial, j.gauge_serial) if s)
+        lines.append(f"{_with_spec('千斤顶', j.jack_spec)}及{_with_spec('压力表', j.gauge_spec)}：{serials}")
+    lines += [line.strip() for line in (fixed or "").splitlines() if line.strip()]
+    return lines
+
+
 # ---------------------------------------------------------------- 统计与段落
 
 
