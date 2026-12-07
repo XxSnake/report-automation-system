@@ -54,3 +54,22 @@
   {{ caller() if caller else '' }}
 </div>
 {%- endmacro %}
+
+{# 在网页里预览（用户 2026-12-07）：items 为 [(种类, 名称, 能否预览)]，生成 PDF 内嵌显示 #}
+{% macro pdf_preview_card(base, items) -%}
+<section class="card pdf-preview" id="pdf-preview">
+  <h2>在网页里预览 <small>用本机的 WPS 排版成 PDF，和用 WPS 打开文件看到的一样；数据没改过时直接显示上次的结果</small></h2>
+  <div class="export-buttons">
+    {% for kind, label, enabled in items %}
+      <button type="button" class="btn" data-pdf-preview="{{ base }}/preview/{{ kind }}.pdf" {% if not enabled %}disabled title="请先处理上面列出的问题"{% endif %}>预览{{ label }}</button>
+    {% endfor %}
+    <a class="btn btn-link" data-pdf-open target="_blank" rel="noopener" hidden>在新窗口打开</a>
+  </div>
+  <div class="pdf-frame" hidden>
+    <div class="pdf-loading">正在生成预览，请稍候……<span class="pdf-elapsed"></span>
+      <span class="muted">第一次需要启动 WPS，会慢一些。</span></div>
+    <div class="pdf-message" hidden></div>
+    <iframe title="报告预览" hidden></iframe>
+  </div>
+</section>
+{%- endmacro %}

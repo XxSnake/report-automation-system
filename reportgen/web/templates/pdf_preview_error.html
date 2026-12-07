@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>{{ heading }}</title>
+<link rel="stylesheet" href="{{ static_url('app.css') }}">
+</head>
+<body class="pdf-error-page">
+  <div class="card card-error">
+    <h2>{{ heading }}：{{ title }}</h2>
+    <ul class="problems">{% for m in messages %}<li>{{ m }}</li>{% endfor %}</ul>
+    <p class="muted">下载功能不受影响：可以直接下载文件，用 WPS 打开查看。</p>
+  </div>
+</body>
+</html>

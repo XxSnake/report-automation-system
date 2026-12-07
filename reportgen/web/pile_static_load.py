@@ -10,6 +10,7 @@ import copy
 import posixpath
 import shutil
 import uuid
+from pathlib import Path
 from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import quote
@@ -23,6 +24,7 @@ from reportgen.report_types.pile_static_load import calc, models, report
 from reportgen.report_types.pile_static_load.models import PARTICIPANT_ROLES, PileSetting, StaticLoadProject
 from reportgen.report_types.pile_static_load.readers import MAX_UPLOAD_BYTES, FileFormatError, read_pile
 
+from . import pdf_preview
 from .forms import FormReader, fmt, split_names
 from .templating import data_dir, download_headers, output_dir, render, settings_of
 
@@ -119,6 +121,7 @@ def delete_project(request: Request, project_id: str):
         raise HTTPException(404, "找不到这个项目，可能已被删除") from None
     if not path.exists():
         raise HTTPException(404, "找不到这个项目，可能已被删除")
+    pdf_preview.remove_previews(request, project_id)  # 编号已由 path_for 核对
     try:
         project = s.load(project_id)
         name = project.info.project_name or project.info.report_no or "未命名项目"
@@ -426,6 +429,22 @@ def _preview(request, project, export_errors: list[str], status_code=200):
 @router.get(PREFIX + "/{project_id}/preview")
 def preview_page(request: Request, project_id: str):
     return _preview(request, load_project(request, project_id), [])
+
+
+@router.get(PREFIX + "/{project_id}/preview/report.pdf")
+def preview_pdf(request: Request, project_id: str):
+    """网页预览（用户 2026-12-07）：生成到临时文件夹，用 WPS 转成 PDF 内嵌显示；不保存到 output/。"""
+    project = load_project(request, project_id)
+    settings = settings_of(request)
+
+    def build(tmp: Path) -> Path:
+        inputs = models.load_inputs(project, data_dir(request))
+        path = tmp / "report.docx"
+        report.build_report(project, inputs, settings, data_dir(request)).document.save(str(path))
+        return path
+
+    title = f"{project.info.report_no or '未填写报告编号'} 检验检测报告"
+    return pdf_preview.pdf_response(request, project.id, "report", title, build)
 
 
 @router.get(PREFIX + "/{project_id}/export/report")
