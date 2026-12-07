@@ -164,7 +164,7 @@ def build_report(
     wr.fix_statement(body, STATEMENT_6)
     # 封面单独一节、不计页数，声明页为第 1 页（所有报告相同）
     wr.cover_own_section(doc, wr.find_paragraph(body, lambda t: t.strip() == "声明", "“声明”标题"))
-    _fix_first_page(body, calc.instrument_lines(project.dial_gauges, project.jack_sets, project.fixed_instruments))
+    _fix_first_page(body, calc.instrument_lines(project.dial_gauges, project.jack_sets))
     wr.fill_signature(body, wr.sign_slots(_text_width(doc.sections[-1])))
     _fix_text(body)
     _fill_results(body, paragraphs.results)
@@ -356,7 +356,7 @@ def _cover_blip(body: etree._Element) -> etree._Element:
 def _fix_first_page(body: etree._Element, lines: list[str]) -> None:
     """首页：检测仪器（多行，每行一段）、检测依据、说明第 2 条；报告日期靠右，“一、工程概况”从新的一页开始。"""
     table = wr.table_starting_with(body, "委托单位")
-    # 检测仪器：本项目勾选的百分表、千斤顶及压力表和固定文字（§6 第 6 条），每行一段
+    # 检测仪器：本项目勾选的百分表、千斤顶及压力表（§6 第 6 条），每行一段；不写静载荷测试仪（用户 2026-12-07）
     p = wr.find_paragraph(table, lambda t: t.strip() == "{{instruments}}", "首页检测仪器")
     set_paragraph_text(p, lines[0])
     for line in reversed(lines[1:]):

@@ -54,7 +54,8 @@ def test_first_page_table(built):
     table = wr.table_starting_with(doc.element.body, "委托单位")
     texts = [wr.text(p) for p in table.iter(qn("w:p"))]
     i = texts.index("百分表（0～50mm）：BF-01、BF-02、BF-03、BF-04")
-    assert texts[i + 1: i + 3] == ["千斤顶（320t）及压力表（0～100MPa）：QJD-01、YLB-01", "静载荷测试仪：示例主机 1"]
+    assert texts[i + 1] == "千斤顶（320t）及压力表（0～100MPa）：QJD-01、YLB-01"
+    assert not any("静载荷测试仪" in t for t in texts)  # 用户 2026-12-07：报告中没有这个设备
     i = texts.index("《建筑基桩检测技术规范》JGJ 106-2014")
     assert texts[i + 1] == "《建筑地基基础设计规范》GB 50007-2011"
     assert "2023.09.01、2023.09.08、2023.09.11、2023.09.12" in texts
@@ -119,7 +120,6 @@ def test_failed_pile_and_ra_groups(tmp_path):
 def test_missing_info_is_reported(tmp_path):
     project = sample_project(tmp_path)
     project.info.report_date = None
-    project.fixed_instruments = ""  # 固定文字可以不填
     inputs = models.load_inputs(project, tmp_path)
     errors, notices = report.report_problems(project, inputs, sample_settings(), tmp_path)
     assert errors == ["项目信息未填写报告日期"]

@@ -153,7 +153,6 @@ def info_values(project: StaticLoadProject, prefix: str) -> dict[str, str]:
         "pile_type_2": project.pile_types[1] if len(project.pile_types) > 1 else "",
         "total_piles": fmt(project.total_piles),
         "ra": fmt(project.ra),
-        "fixed_instruments": project.fixed_instruments,
     }
     for attr, _ in PARTICIPANT_ROLES:
         values[f"participant_{attr}"] = getattr(info.participants, attr)
@@ -227,7 +226,6 @@ async def save_info(request: Request, project_id: str):
     project.pile_types = [t for t in (f.text("pile_type_1"), f.text("pile_type_2")) if t]
     project.total_piles = total
     project.ra = ra
-    project.fixed_instruments = models.normalize_lines(f.text("fixed_instruments"))
     store(request).save(project)
     return saved_redirect(project, "info")
 

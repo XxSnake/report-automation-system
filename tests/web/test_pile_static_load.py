@@ -17,7 +17,6 @@ from .test_app import COMPANY_FORM, full_settings_params
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 STATIC_SETTINGS = {
     "static_report_no_prefix": "XX-JZJC-",
-    "static_fixed_instruments": " 静载荷测试仪：示例主机 \n\n",
     "static_gauge_spec-0": "0～50mm", "static_gauge_serial-0": "BF-01",
     "static_gauge_spec-1": "0～50mm", "static_gauge_serial-1": "BF-02",
     "static_gauge_spec-2": "", "static_gauge_serial-2": "",  # 空行忽略
@@ -45,7 +44,6 @@ INFO_FORM = {
     "pile_type_2": "",
     "total_piles": "400",
     "ra": "2500",
-    "fixed_instruments": "静载荷测试仪：示例主机",
 }
 
 
@@ -85,7 +83,6 @@ def test_settings_section(client, dirs, tmp_path):
     save_settings(client, tmp_path)
     settings = load_settings(dirs[0])
     assert models.report_no_prefix(settings) == "XX-JZJC-"
-    assert models.fixed_instruments(settings) == "静载荷测试仪：示例主机"
     assert [(g.spec, g.serial) for g in models.dial_gauges(settings)] == [("0～50mm", "BF-01"), ("0～50mm", "BF-02"), ("0～30mm", "BF-03")]
     assert models.jack_sets(settings) == [models.JackSet("320t", "QJD-01", "0～100MPa", "YLB-01")]
     html = client.get("/settings").text
@@ -99,7 +96,6 @@ def test_settings_section(client, dirs, tmp_path):
 def test_full_flow(client, dirs, tmp_path):
     save_settings(client, tmp_path)
     project_id = new_project(client)
-    assert load(dirs, project_id).fixed_instruments == "静载荷测试仪：示例主机"  # 新建时取设置中的固定文字
     assert 'value="pile_static_load"' in client.get("/").text
 
     r = upload(client, project_id)
@@ -137,7 +133,8 @@ def test_full_flow(client, dirs, tmp_path):
     assert out.is_file()
     cells = "\n".join(c.text for t in docx.Document(str(out)).tables for row in t.rows for c in row.cells)
     assert "检测员甲、检测员乙" in cells
-    assert "百分表（0～50mm）：BF-01\n百分表（0～30mm）：BF-03\n千斤顶（320t）及压力表（0～100MPa）：QJD-01、YLB-01\n静载荷测试仪：示例主机" in cells
+    assert "百分表（0～50mm）：BF-01\n百分表（0～30mm）：BF-03\n千斤顶（320t）及压力表（0～100MPa）：QJD-01、YLB-01" in cells
+    assert "静载荷测试仪" not in cells and 'name="fixed_instruments"' not in client.get(f"/pile-static-load/{project_id}/info").text
 
 
 def test_manual_values_for_failed_pile(client, dirs):

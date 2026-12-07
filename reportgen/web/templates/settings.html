@@ -94,14 +94,6 @@
       {{ input("static_report_no_prefix", "报告编号前缀", values, errors, wide=True, placeholder="如 XX-JZJC-",
          hint="静载试验报告编号的固定部分（含末尾的“-”），与其他报告类型分开。录入项目时只填后面的年份和序号") }}
     </fieldset>
-    <fieldset class="card">
-      <legend>检测仪器固定文字 <small>每份静载报告首页“检测仪器”都写，列在勾选的仪器后面；新建项目时套用</small></legend>
-      <label class="field wide">
-        <span class="label">固定文字</span>
-        <span class="control"><textarea name="static_fixed_instruments" rows="3" placeholder="每行一项，如：静载荷测试仪：RS-JYC ……">{{ values.get("static_fixed_instruments", "") }}</textarea></span>
-        <span class="hint">每行一项，报告中逐行列出；不需要时留空。</span>
-      </label>
-    </fieldset>
   </div>
   <div class="cols-2">
     <fieldset class="card">
