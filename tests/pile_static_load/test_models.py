@@ -50,6 +50,38 @@ def test_old_instrument_text_is_ignored():
     assert loaded.dial_gauges == [] and loaded.jack_sets == []
 
 
+def test_merge_old_serials():
+    """旧版每套有千斤顶、压力表两个编号，合成一个（用户 2026-12-07 改为共用一个编号）。"""
+    assert models.merge_serials("QJD-01", "QJD-01") == "QJD-01"
+    assert models.merge_serials("QJD-01", "") == "QJD-01"
+    assert models.merge_serials("", " YLB-01 ") == "YLB-01"
+    assert models.merge_serials("QJD-01", "YLB-01") == "QJD-01、YLB-01"  # 不同时都保留，不丢信息
+    assert models.merge_serials("", "") == ""
+
+
+def test_old_jack_sets_with_two_serials():
+    """本机设置和项目文件中旧版的千斤顶及压力表（jack_serial、gauge_serial）读取时合成一个编号；保存后是新写法。"""
+    from reportgen.common.settings import Settings
+    old = [
+        {"jack_spec": "320t", "jack_serial": "QJD-01", "gauge_spec": "0～100MPa", "gauge_serial": "QJD-01"},
+        {"jack_spec": "500t", "jack_serial": "QJD-02", "gauge_spec": "0～60MPa", "gauge_serial": "YLB-02"},
+        {"jack_spec": "630t", "jack_serial": "", "gauge_spec": "", "gauge_serial": "YLB-03"},
+        {"jack_spec": "", "jack_serial": "", "gauge_spec": "", "gauge_serial": ""},  # 空的忽略
+    ]
+    expected = [models.JackSet("320t", "0～100MPa", "QJD-01"), models.JackSet("500t", "0～60MPa", "QJD-02、YLB-02"),
+                models.JackSet("630t", "", "YLB-03")]
+    s = Settings(report_types={models.REPORT_TYPE: {"jack_sets": old}})
+    assert models.jack_sets(s) == expected
+    models.set_instruments(s, [], models.jack_sets(s))
+    assert s.report_types[models.REPORT_TYPE]["jack_sets"][1] == {"jack_spec": "500t", "gauge_spec": "0～60MPa", "serial": "QJD-02、YLB-02"}
+
+    d = models.to_dict(models.StaticLoadProject())
+    d["jack_sets"] = old[:2]
+    loaded = models.from_dict(d)
+    assert loaded.jack_sets == expected[:2]
+    assert models.to_dict(loaded)["jack_sets"][0] == {"jack_spec": "320t", "gauge_spec": "0～100MPa", "serial": "QJD-01"}
+
+
 def test_pile_ra_and_type():
     project = models.StaticLoadProject(ra=D("2500"), pile_types=["灌注桩", "管桩"])
     project.piles["2#"] = models.PileSetting(ra=D("3000"), pile_type="管桩")

@@ -73,7 +73,7 @@
       <div class="check-list">
       {% for j in jack_options %}
         <label class="inline"><input type="checkbox" name="jack" value="{{ option_value(j) }}" {% if option_value(j) in checked %}checked{% endif %}>
-          千斤顶 {{ j.jack_serial }}{% if j.jack_spec %}（{{ j.jack_spec }}）{% endif %} + 压力表 {{ j.gauge_serial }}{% if j.gauge_spec %}（{{ j.gauge_spec }}）{% endif %}{% if j not in settings_jacks %} <span class="muted">设置中已没有</span>{% endif %}</label>
+          {{ j.serial }}（千斤顶{% if j.jack_spec %} {{ j.jack_spec }}{% endif %}，压力表{% if j.gauge_spec %} {{ j.gauge_spec }}{% endif %}）{% if j not in settings_jacks %} <span class="muted">设置中已没有</span>{% endif %}</label>
       {% endfor %}
       </div>
     </div>

@@ -184,7 +184,7 @@ def option_value(item) -> str:
     """勾选框的值：由规格和编号组成（不用序号，设置在两次打开之间变了也不会勾错）。"""
     if isinstance(item, models.DialGauge):
         return f"g|{item.spec}|{item.serial}"
-    return f"j|{item.jack_spec}|{item.jack_serial}|{item.gauge_spec}|{item.gauge_serial}"
+    return f"j|{item.jack_spec}|{item.gauge_spec}|{item.serial}"
 
 
 def _info_page(request, project, values, errors, status_code=200, checked=None):

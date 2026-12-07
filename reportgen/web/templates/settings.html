@@ -109,8 +109,8 @@
     <tr>{{ cell("static_gauge_spec", i, "0～50mm") }}{{ cell("static_gauge_serial", i, error=True) }}{{ remove_cell() }}</tr>
   {%- endmacro %}
   {% macro jack_row(i) -%}
-    <tr>{{ cell("static_jack_spec", i, "320t") }}{{ cell("static_jack_serial", i, error=True) }}
-      {{- cell("static_pgauge_spec", i, "0～100MPa") }}{{ cell("static_pgauge_serial", i, error=True) }}{{ remove_cell() }}</tr>
+    <tr>{{ cell("static_jack_spec", i, "320t") }}{{ cell("static_pgauge_spec", i, "0～100MPa") }}
+      {{- cell("static_jack_serial", i, error=True) }}{{ remove_cell() }}</tr>
   {%- endmacro %}
   <div class="cols-2">
     <fieldset class="card">
@@ -127,9 +127,9 @@
       <p class="hint">报告中写作“百分表（0～50mm）：编号1、编号2……”。在一格里按回车跳到下一行。不用的行留空或删除即可，保存时忽略。</p>
     </fieldset>
     <fieldset class="card">
-      <legend>千斤顶及压力表 <small>固定配套，每套一行；每份报告勾选</small></legend>
+      <legend>千斤顶及压力表 <small>固定配套，每套一行、一个编号；每份报告勾选</small></legend>
       <table class="table instrument-table" data-grow-table>
-        <thead><tr><th>千斤顶规格</th><th>千斤顶编号</th><th>压力表规格</th><th>压力表编号</th><th></th></tr></thead>
+        <thead><tr><th>千斤顶规格</th><th>压力表规格</th><th>编号</th><th></th></tr></thead>
         <tbody>
         {% for i in static_jack_rows %}{{ jack_row(i) }}{% endfor %}
         </tbody>
@@ -137,7 +137,7 @@
       </table>
       <p class="row-actions"><button type="button" class="btn" data-add-row>＋ 添加一行</button>
         <span class="muted">也可从 Excel 粘贴多行</span></p>
-      <p class="hint">报告中每套一行：“千斤顶（320t）及压力表（0～100MPa）：千斤顶编号、压力表编号”。</p>
+      <p class="hint">报告中每套一行：“千斤顶（320t）及压力表（0～100MPa）：编号”。</p>
     </fieldset>
   </div>
 

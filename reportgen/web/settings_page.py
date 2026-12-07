@@ -72,8 +72,8 @@ def settings_values(settings: Settings) -> dict[str, str]:
     for i, g in enumerate(static_models.dial_gauges(settings)):
         values |= {f"static_gauge_spec-{i}": g.spec, f"static_gauge_serial-{i}": g.serial}
     for i, j in enumerate(static_models.jack_sets(settings)):
-        values |= {f"static_jack_spec-{i}": j.jack_spec, f"static_jack_serial-{i}": j.jack_serial,
-                   f"static_pgauge_spec-{i}": j.gauge_spec, f"static_pgauge_serial-{i}": j.gauge_serial}
+        values |= {f"static_jack_spec-{i}": j.jack_spec, f"static_pgauge_spec-{i}": j.gauge_spec,
+                   f"static_jack_serial-{i}": j.serial}
     return values | params_values(models.default_params(settings))
 
 
@@ -115,16 +115,16 @@ def parse_static_instruments(f: FormReader):
             f.errors[f"static_gauge_serial-{i}"] = "请填写编号（不用的行把规格也清空，或者删除这一行）"
     seen = {}
     for i in row_indexes(f.form.keys(), "static_jack_serial"):
-        texts = [f.text(f"static_{k}-{i}") for k in ("jack_spec", "jack_serial", "pgauge_spec", "pgauge_serial")]
-        if texts[1] and texts[3]:
-            key = (texts[1], texts[3])
-            if key in seen:
-                f.errors[f"static_jack_serial-{i}"] = "这一套与上面的重复"
-            seen[key] = True
-            jacks.append(static_models.JackSet(*texts))
-        elif any(texts):
-            name = f"static_jack_serial-{i}" if not texts[1] else f"static_pgauge_serial-{i}"
-            f.errors[name] = "千斤顶编号和压力表编号都要填写（不用的行全部清空，或者删除这一行）"
+        # 千斤顶和压力表共用一个仪器编号（用户 2026-12-07）
+        jack_spec, gauge_spec = f.text(f"static_jack_spec-{i}"), f.text(f"static_pgauge_spec-{i}")
+        serial = f.text(f"static_jack_serial-{i}")
+        if serial:
+            if serial in seen:
+                f.errors[f"static_jack_serial-{i}"] = f"编号“{serial}”重复"
+            seen[serial] = True
+            jacks.append(static_models.JackSet(jack_spec, gauge_spec, serial))
+        elif jack_spec or gauge_spec:
+            f.errors[f"static_jack_serial-{i}"] = "请填写编号（不用的行把规格也清空，或者删除这一行）"
     return gauges, jacks
 
 
