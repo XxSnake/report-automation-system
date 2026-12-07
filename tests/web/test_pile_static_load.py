@@ -244,6 +244,16 @@ def test_settings_many_gauges_and_row_gaps(client, dirs):
     assert 'name="static_gauge_serial-39" value=""' in html and 'name="static_gauge_serial-40"' not in html
 
 
+def test_info_page_groups_gauges_by_spec(client, dirs, tmp_path):
+    """项目信息页按规格分组列出百分表，每组可全选（几十块表时便于勾选）。"""
+    save_settings(client, tmp_path)
+    project_id = new_project(client)
+    html = client.get(f"/pile-static-load/{project_id}/info").text
+    assert html.count("data-check-group") == 2 and html.count('data-check-all="1"') == 2
+    assert html.index("<strong>0～50mm</strong>") < html.index(f'value="{GAUGE_1}"') < html.index("<strong>0～30mm</strong>")
+    assert html.index("<strong>0～30mm</strong>") < html.index(f'value="{GAUGE_3}"')
+
+
 def test_settings_error_keeps_added_rows(client, dirs):
     """有错时按提交的行（含页面上添加的）原样显示，错误提示对应到行。"""
     data = COMPANY_FORM | full_settings_params() | STATIC_SETTINGS | {
@@ -264,7 +274,7 @@ def test_ticked_instrument_kept_after_settings_change(client, dirs, tmp_path):
     data = COMPANY_FORM | full_settings_params() | STATIC_SETTINGS | {"static_gauge_serial-3": "", "static_gauge_spec-3": ""}
     assert client.post("/settings", data=data).status_code == 303
     html = client.get(f"/pile-static-load/{project_id}/info").text
-    assert "BF-03（0～30mm） <span class=\"muted\">设置中已没有</span>" in html
+    assert "BF-03 <span class=\"muted\">设置中已没有</span>" in html
     assert client.post(f"/pile-static-load/{project_id}/info", data=INFO_FORM | {"gauge": [GAUGE_3], "jack": [JACK_1]}).status_code == 303
     assert [g.serial for g in load(dirs, project_id).dial_gauges] == ["BF-03"]
     # 取消勾选后，设置中已没有的就不再显示

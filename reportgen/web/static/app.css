@@ -290,6 +290,10 @@ form.inline { display: inline; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 6px 0 0; font-size: 13px; }
 .check-list { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 8px; }
 .check-list label.inline { white-space: nowrap; }
+.check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.check-group + .check-group { border-top: 1px dashed var(--line); padding-top: 4px; }
+.check-group-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.check-groups .hint { margin: 0; }
 .field.wide .check-list input[type=checkbox] { width: auto; }
 
 /* 在网页里预览报告 */

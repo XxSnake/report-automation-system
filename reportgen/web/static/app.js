@@ -635,6 +635,30 @@ function initGrowTables() {
   });
 }
 
+// ---------------------------------------------------------------- 分组勾选（静载项目信息页的百分表）
+
+/** [data-check-group] 内的“全选”“全不选”按钮；[data-check-count] 显示 [data-check-count-root] 内已勾选的个数。 */
+function initCheckGroups() {
+  document.querySelectorAll("[data-check-count-root]").forEach((root) => {
+    const boxes = () => root.querySelectorAll("input[type=checkbox]");
+    const count = root.querySelector("[data-check-count]");
+    const update = () => {
+      if (count) count.textContent = [...boxes()].filter((b) => b.checked).length;
+    };
+    root.addEventListener("change", update);
+    root.querySelectorAll("[data-check-all]").forEach((button) =>
+      button.addEventListener("click", () => {
+        const group = button.closest("[data-check-group]");
+        group.querySelectorAll("input[type=checkbox]").forEach((b) => (b.checked = button.dataset.checkAll === "1"));
+        const form = root.closest("form");
+        if (form) setDirty(form, true);
+        update();
+      })
+    );
+    update();
+  });
+}
+
 // ---------------------------------------------------------------- 启动
 
 initNumberInputs();
