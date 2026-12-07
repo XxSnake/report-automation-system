@@ -450,6 +450,34 @@ function initData() {
   if (firstError) firstError.focus();
 }
 
+// ---------------------------------------------------------------- 一列全部设成同一个值
+
+/** 表格上方的“全部设置”：把旁边框里的数填到名字以 data-fill-all 开头的全部输入框（如静载各桩的 Ra）。
+ *  框里的数与 data-default（项目的值）相同的格子去掉“与项目不同”的标记。保存后才生效。 */
+function initFillAll() {
+  document.addEventListener("click", (e) => {
+    const button = e.target.closest("[data-fill-all]");
+    if (!button) return;
+    const form = button.closest("form");
+    const box = button.parentElement.querySelector(".fill-all-value");
+    const value = normalizeNumber(box.value);
+    if (!value || !checkInput(box)) {
+      alert(`请先在“${button.dataset.label || "全部设为"}”框里填一个数值`);
+      box.focus();
+      return;
+    }
+    const inputs = [...form.querySelectorAll("input")].filter((i) => i.name.startsWith(button.dataset.fillAll));
+    inputs.forEach((i) => {
+      i.value = value;
+      checkInput(i);
+      const same = value === normalizeNumber(button.dataset.default || "");
+      i.classList.toggle("differs", !same);
+      i.title = same ? "" : "与项目信息中的值不同";
+    });
+    setDirty(form, true);
+  });
+}
+
 // ---------------------------------------------------------------- 在网页里预览报告
 
 /** 点“预览……”：先取回服务器生成的 PDF（用 WPS 排版），再显示在下面的框里；生成期间显示已等待的秒数，
@@ -667,3 +695,4 @@ initConfirmForms();
 initFlash();
 initExit();
 initPdfPreview();
+initFillAll();

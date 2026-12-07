@@ -32,6 +32,12 @@
   <h2>各桩数据 {% if rows %}<small>{{ rows | length }} 根桩；Ra 默认取“项目信息”中的值{% if project.ra is none %}（还没有填写）{% endif %}，个别桩不同时在这里改</small>{% endif %}</h2>
   {% if rows %}
   <form method="post" action="{{ base }}/piles" data-track autocomplete="off">
+  <p class="fill-all">Ra 全部设为
+    <input type="text" class="fill-value fill-all-value" data-num data-positive inputmode="decimal" size="6"
+      value="{{ num(project.ra) if project.ra is not none else '' }}"> kN
+    <button type="button" class="btn btn-small" data-fill-all="ra-" data-label="Ra 全部设为"
+      data-default="{{ num(project.ra) if project.ra is not none else '' }}">全部设置</button>
+    <small>把各桩的 Ra 都改成这个值，保存后生效</small></p>
   <div class="table-scroll">
   <table class="table result piles">
     <thead><tr>
