@@ -17,6 +17,8 @@
 [`docs/report-types/pile-low-strain.md`](report-types/pile-low-strain.md)。
 第三个报告类型是**基桩静载试验（单桩竖向抗压）**（JGJ 106-2014），已开发、待用户测试，业务规则见
 [`docs/report-types/pile-static-load.md`](report-types/pile-static-load.md)。
+第四个报告类型是**浅层平板载荷试验**（地基土承载力），正在做需求分析，业务规则见
+[`docs/report-types/plate-load.md`](report-types/plate-load.md)。
 之后计划加入**地基基础**等其他检测报告，每种报告作为一个独立模块接入。
 
 ## 2. 使用场景与阶段
@@ -281,5 +283,6 @@ report-automation-system/
 | 7 | 部署给公司其他人使用（登录、权限） | 远期 |
 | 8 | 平台支持多种报告类型：首页按类型列出项目、新建时选类型、设置页按类型分区；两种报告共用的 Word 处理抽到 `common/docx_report.py` | ✅ 完成 |
 | 9 | 基桩低应变法桩身完整性检测报告（pile-low-strain.md） | ✅ 完成，待用户测试（附图标题位置等按建议实现，测试后再调整） |
-| 10 | 基桩静载试验报告（单桩竖向抗压，pile-static-load.md）：需求分析、脱敏模板与样例、开发 | ✅ 完成，待用户测试（4 项写法待确认，见 pile-static-load.md §9；试验桩、浅层平板载荷以后再做） |
+| 10 | 基桩静载试验报告（单桩竖向抗压，pile-static-load.md）：需求分析、脱敏模板与样例、开发 | ✅ 完成，待用户测试（4 项写法待确认，见 pile-static-load.md §9；试验桩以后再做；浅层平板载荷另作第 12 项） |
 | 11 | 在网页里预览报告（用 WPS 在后台转成 PDF 显示） | ✅ 完成，待用户在办公室电脑上测试（云端只用 LibreOffice 测过）；测试通过后删除 `WPS预览检测.bat` 等临时检测工具 |
+| 12 | 浅层平板载荷试验报告（plate-load.md）：需求分析、脱敏模板与样例、开发 | 需求分析中：已收到 5 个试验点的仪器文件，等待现行报告和待确认问题的答复 |
