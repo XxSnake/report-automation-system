@@ -160,15 +160,15 @@ def test_num_has_no_exponent():
 
 
 def test_instrument_lines():
-    """检测仪器（用户 2026-12-03 确定）：同规格百分表合并一行，编号按勾选顺序用“、”连接；千斤顶及压力表每套一行；
-    没有规格时不写括号。不写其他设备（用户 2026-12-07：报告中没有静载荷测试仪）。"""
+    """检测仪器（用户 2026-12-03 确定）：同规格百分表合并一行，编号按勾选顺序用“、”连接；千斤顶及压力表每套一行、
+    一个编号（用户 2026-12-07）；没有规格时不写括号。不写其他设备（用户 2026-12-07：报告中没有静载荷测试仪）。"""
     from reportgen.report_types.pile_static_load.models import DialGauge, JackSet
     gauges = [DialGauge("0～50mm", "BF-01"), DialGauge("0～30mm", "BF-09"), DialGauge("0～50mm", "BF-02"), DialGauge("", "BF-X")]
-    jacks = [JackSet("320t", "QJD-01", "0～100MPa", "YLB-01"), JackSet("", "QJD-02", "", "YLB-02")]
+    jacks = [JackSet("320t", "0～100MPa", "QJD-01"), JackSet("", "", "QJD-02")]
     assert calc.instrument_lines(gauges, jacks) == [
         "百分表（0～50mm）：BF-01、BF-02",
         "百分表（0～30mm）：BF-09",
         "百分表：BF-X",
-        "千斤顶（320t）及压力表（0～100MPa）：QJD-01、YLB-01",
-        "千斤顶及压力表：QJD-02、YLB-02",
+        "千斤顶（320t）及压力表（0～100MPa）：QJD-01",
+        "千斤顶及压力表：QJD-02",
     ]

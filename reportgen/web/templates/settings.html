@@ -95,47 +95,53 @@
          hint="静载试验报告编号的固定部分（含末尾的“-”），与其他报告类型分开。录入项目时只填后面的年份和序号") }}
     </fieldset>
   </div>
+  {#- 百分表、千斤顶及压力表的一行。i 为行号；页面上新增的行由 <template> 中的 __i__ 换成下一个行号 #}
+  {% macro cell(name, i, placeholder="", error=False) -%}
+    {%- set key = name ~ '-' ~ i -%}
+    <td{% if error %} class="{% if errors.get(key) %}has-error{% endif %}"{% endif %}>
+      <input name="{{ key }}" value="{{ values.get(key, '') }}"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}>
+      {%- if error %}<div class="msg">{{ errors.get(key, '') }}</div>{% endif %}</td>
+  {%- endmacro %}
+  {% macro remove_cell() -%}
+    <td class="row-tools"><button type="button" class="btn btn-icon btn-danger" data-remove-row title="删除这一行（保存后生效）">✕</button></td>
+  {%- endmacro %}
+  {% macro gauge_row(i) -%}
+    <tr>{{ cell("static_gauge_spec", i, "0～50mm") }}{{ cell("static_gauge_serial", i, error=True) }}{{ remove_cell() }}</tr>
+  {%- endmacro %}
+  {% macro jack_row(i) -%}
+    <tr>{{ cell("static_jack_spec", i, "320t") }}{{ cell("static_pgauge_spec", i, "0～100MPa") }}
+      {{- cell("static_jack_serial", i, error=True) }}{{ remove_cell() }}</tr>
+  {%- endmacro %}
   <div class="cols-2">
     <fieldset class="card">
       <legend>百分表 <small>录入全部，每份报告在“项目信息”页勾选。同规格的在报告中合并成一行</small></legend>
-      <table class="table instrument-table">
-        <thead><tr><th>规格</th><th>编号</th></tr></thead>
+      <table class="table instrument-table" data-grow-table>
+        <thead><tr><th>规格</th><th>编号</th><th></th></tr></thead>
         <tbody>
-        {% for i in range(static_gauge_rows) %}
-          <tr>
-            <td><input name="static_gauge_spec-{{ i }}" value="{{ values.get('static_gauge_spec-' ~ i, '') }}" placeholder="0～50mm"></td>
-            <td class="{% if errors.get('static_gauge_serial-' ~ i) %}has-error{% endif %}">
-              <input name="static_gauge_serial-{{ i }}" value="{{ values.get('static_gauge_serial-' ~ i, '') }}">
-              <div class="msg">{{ errors.get('static_gauge_serial-' ~ i, '') }}</div></td>
-          </tr>
-        {% endfor %}
+        {% for i in static_gauge_rows %}{{ gauge_row(i) }}{% endfor %}
         </tbody>
+        <template>{{ gauge_row("__i__") }}</template>
       </table>
-      <p class="hint">报告中写作“百分表（0～50mm）：编号1、编号2……”。要删除某块，清空这一行再保存；行不够时先保存，会再出现空行。</p>
+      <p class="row-actions"><button type="button" class="btn" data-add-row>＋ 添加一行</button>
+        <span class="muted">行数不限。可从 Excel 复制一列（或规格、编号两列）粘贴到任一格，自动往下填、不够时自动加行</span></p>
+      <p class="hint">报告中写作“百分表（0～50mm）：编号1、编号2……”。在一格里按回车跳到下一行。不用的行留空或删除即可，保存时忽略。</p>
     </fieldset>
     <fieldset class="card">
-      <legend>千斤顶及压力表 <small>固定配套，每套一行；每份报告勾选</small></legend>
-      <table class="table instrument-table">
-        <thead><tr><th>千斤顶规格</th><th>千斤顶编号</th><th>压力表规格</th><th>压力表编号</th></tr></thead>
+      <legend>千斤顶及压力表 <small>固定配套，每套一行、一个编号；每份报告勾选</small></legend>
+      <table class="table instrument-table" data-grow-table>
+        <thead><tr><th>千斤顶规格</th><th>压力表规格</th><th>编号</th><th></th></tr></thead>
         <tbody>
-        {% for i in range(static_jack_rows) %}
-          <tr>
-            <td><input name="static_jack_spec-{{ i }}" value="{{ values.get('static_jack_spec-' ~ i, '') }}" placeholder="320t"></td>
-            <td class="{% if errors.get('static_jack_serial-' ~ i) %}has-error{% endif %}">
-              <input name="static_jack_serial-{{ i }}" value="{{ values.get('static_jack_serial-' ~ i, '') }}">
-              <div class="msg">{{ errors.get('static_jack_serial-' ~ i, '') }}</div></td>
-            <td><input name="static_pgauge_spec-{{ i }}" value="{{ values.get('static_pgauge_spec-' ~ i, '') }}" placeholder="0～100MPa"></td>
-            <td class="{% if errors.get('static_pgauge_serial-' ~ i) %}has-error{% endif %}">
-              <input name="static_pgauge_serial-{{ i }}" value="{{ values.get('static_pgauge_serial-' ~ i, '') }}">
-              <div class="msg">{{ errors.get('static_pgauge_serial-' ~ i, '') }}</div></td>
-          </tr>
-        {% endfor %}
+        {% for i in static_jack_rows %}{{ jack_row(i) }}{% endfor %}
         </tbody>
+        <template>{{ jack_row("__i__") }}</template>
       </table>
-      <p class="hint">报告中每套一行：“千斤顶（320t）及压力表（0～100MPa）：千斤顶编号、压力表编号”。</p>
+      <p class="row-actions"><button type="button" class="btn" data-add-row>＋ 添加一行</button>
+        <span class="muted">也可从 Excel 粘贴多行</span></p>
+      <p class="hint">报告中每套一行：“千斤顶（320t）及压力表（0～100MPa）：编号”。</p>
     </fieldset>
   </div>
 
   {% call save_bar("保存设置") %}{% endcall %}
 </form>
 {% endblock %}
+{% block scripts %}<script>initGrowTables();</script>{% endblock %}

@@ -49,11 +49,23 @@
     {% endif %}
     <div class="field wide">
       <span class="label">百分表<em class="req">*</em></span>
-      <div class="check-list">
-      {% for g in gauge_options %}
-        <label class="inline"><input type="checkbox" name="gauge" value="{{ option_value(g) }}" {% if option_value(g) in checked %}checked{% endif %}>
-          {{ g.serial }}{% if g.spec %}（{{ g.spec }}）{% endif %}{% if g not in settings_gauges %} <span class="muted">设置中已没有</span>{% endif %}</label>
+      <div class="check-groups" data-check-count-root>
+      {% for spec, items in gauge_groups %}
+        <div class="check-group" data-check-group>
+          <div class="check-group-head">
+            <strong>{{ spec or "未填规格" }}</strong> <span class="muted">共 {{ items|length }} 块</span>
+            <button type="button" class="btn btn-small" data-check-all="1">全选</button>
+            <button type="button" class="btn btn-small" data-check-all="0">全不选</button>
+          </div>
+          <div class="check-list check-grid">
+          {% for g in items %}
+            <label class="inline"><input type="checkbox" name="gauge" value="{{ option_value(g) }}" {% if option_value(g) in checked %}checked{% endif %}>
+              {{ g.serial }}{% if g not in settings_gauges %} <span class="muted">设置中已没有</span>{% endif %}</label>
+          {% endfor %}
+          </div>
+        </div>
       {% endfor %}
+      {% if gauge_options %}<p class="hint">已勾选 <strong data-check-count>0</strong> 块</p>{% endif %}
       </div>
     </div>
     <div class="field wide">
@@ -61,7 +73,7 @@
       <div class="check-list">
       {% for j in jack_options %}
         <label class="inline"><input type="checkbox" name="jack" value="{{ option_value(j) }}" {% if option_value(j) in checked %}checked{% endif %}>
-          千斤顶 {{ j.jack_serial }}{% if j.jack_spec %}（{{ j.jack_spec }}）{% endif %} + 压力表 {{ j.gauge_serial }}{% if j.gauge_spec %}（{{ j.gauge_spec }}）{% endif %}{% if j not in settings_jacks %} <span class="muted">设置中已没有</span>{% endif %}</label>
+          {{ j.serial }}（千斤顶{% if j.jack_spec %} {{ j.jack_spec }}{% endif %}，压力表{% if j.gauge_spec %} {{ j.gauge_spec }}{% endif %}）{% if j not in settings_jacks %} <span class="muted">设置中已没有</span>{% endif %}</label>
       {% endfor %}
       </div>
     </div>
@@ -70,3 +82,4 @@
   {% call save_bar() %}{% endcall %}
 </form>
 {% endblock %}
+{% block scripts %}<script>initCheckGroups();</script>{% endblock %}

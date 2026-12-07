@@ -21,13 +21,12 @@ STATIC_SETTINGS = {
     "static_gauge_spec-1": "0～50mm", "static_gauge_serial-1": "BF-02",
     "static_gauge_spec-2": "", "static_gauge_serial-2": "",  # 空行忽略
     "static_gauge_spec-3": "0～30mm", "static_gauge_serial-3": "BF-03",
-    "static_jack_spec-0": "320t", "static_jack_serial-0": "QJD-01",
-    "static_pgauge_spec-0": "0～100MPa", "static_pgauge_serial-0": "YLB-01",
-    "static_jack_spec-1": "", "static_jack_serial-1": "", "static_pgauge_spec-1": "", "static_pgauge_serial-1": "",
+    "static_jack_spec-0": "320t", "static_pgauge_spec-0": "0～100MPa", "static_jack_serial-0": "QJD-01",
+    "static_jack_spec-1": "", "static_pgauge_spec-1": "", "static_jack_serial-1": "",
 }
 GAUGE_1 = "g|0～50mm|BF-01"
 GAUGE_3 = "g|0～30mm|BF-03"
-JACK_1 = "j|320t|QJD-01|0～100MPa|YLB-01"
+JACK_1 = "j|320t|0～100MPa|QJD-01"
 INFO_FORM = {
     "report_no": "2026-001",
     "project_name": "示例工程",
@@ -84,10 +83,11 @@ def test_settings_section(client, dirs, tmp_path):
     settings = load_settings(dirs[0])
     assert models.report_no_prefix(settings) == "XX-JZJC-"
     assert [(g.spec, g.serial) for g in models.dial_gauges(settings)] == [("0～50mm", "BF-01"), ("0～50mm", "BF-02"), ("0～30mm", "BF-03")]
-    assert models.jack_sets(settings) == [models.JackSet("320t", "QJD-01", "0～100MPa", "YLB-01")]
+    assert models.jack_sets(settings) == [models.JackSet("320t", "0～100MPa", "QJD-01")]
     html = client.get("/settings").text
     assert "基桩静载试验" in html and 'value="BF-03"' in html
-    assert 'name="static_gauge_serial-6"' in html and 'name="static_gauge_serial-7"' not in html  # 3 块 + 4 行空白
+    assert 'name="static_gauge_serial-3"' in html and 'name="static_gauge_serial-4"' not in html  # 3 块 + 1 行空白
+    assert "data-add-row" in html and 'name="static_gauge_serial-__i__"' in html  # “添加一行”用的模板行
     # 不含静载输入框的提交不改动静载的设置
     client.post("/settings", data=COMPANY_FORM | full_settings_params())
     assert models.report_no_prefix(load_settings(dirs[0])) == "XX-JZJC-"
@@ -110,7 +110,7 @@ def test_full_flow(client, dirs, tmp_path):
     assert client.post(f"/pile-static-load/{project_id}/info", data=info).status_code == 303
     project = load(dirs, project_id)
     assert [g.serial for g in project.dial_gauges] == ["BF-01", "BF-03"]  # 按设置中的顺序
-    assert project.jack_sets == [models.JackSet("320t", "QJD-01", "0～100MPa", "YLB-01")]
+    assert project.jack_sets == [models.JackSet("320t", "0～100MPa", "QJD-01")]
     assert project.info.report_no == "XX-JZJC-2026-001" and str(project.ra) == "2500"
     assert "2023.09.01、2023.09.08、2023.09.11、2023.09.12" in client.get(f"/pile-static-load/{project_id}/info").text
 
@@ -133,7 +133,7 @@ def test_full_flow(client, dirs, tmp_path):
     assert out.is_file()
     cells = "\n".join(c.text for t in docx.Document(str(out)).tables for row in t.rows for c in row.cells)
     assert "检测员甲、检测员乙" in cells
-    assert "百分表（0～50mm）：BF-01\n百分表（0～30mm）：BF-03\n千斤顶（320t）及压力表（0～100MPa）：QJD-01、YLB-01" in cells
+    assert "百分表（0～50mm）：BF-01\n百分表（0～30mm）：BF-03\n千斤顶（320t）及压力表（0～100MPa）：QJD-01" in cells
     assert "静载荷测试仪" not in cells and 'name="fixed_instruments"' not in client.get(f"/pile-static-load/{project_id}/info").text
 
 
@@ -215,12 +215,78 @@ def test_settings_instrument_errors(client, dirs):
     data = COMPANY_FORM | full_settings_params() | STATIC_SETTINGS | {
         "static_gauge_serial-1": "BF-01",  # 编号重复
         "static_gauge_spec-2": "0～50mm",  # 有规格没编号
-        "static_jack_serial-1": "QJD-02",  # 只填了千斤顶
+        "static_jack_spec-1": "500t",  # 有规格没编号
+        "static_jack_spec-2": "630t", "static_jack_serial-2": "QJD-01",  # 编号重复
     }
     r = client.post("/settings", data=data)
     assert r.status_code == 400
-    assert "编号“BF-01”重复" in r.text and "请填写编号" in r.text and "千斤顶编号和压力表编号都要填写" in r.text
+    assert "编号“BF-01”重复" in r.text and "编号“QJD-01”重复" in r.text
+    assert r.text.count("请填写编号（不用的行把规格也清空") == 2
     assert models.dial_gauges(load_settings(dirs[0])) == []  # 有错时不保存
+
+
+def test_settings_many_gauges_and_row_gaps(client, dirs):
+    """百分表行数不限（用户 2026-12-07）；页面上删除行后行号不连续，按行号顺序读取。"""
+    data = COMPANY_FORM | full_settings_params() | {"static_report_no_prefix": "XX-JZJC-"}
+    for i in range(40):
+        if i != 7:  # 第 7 行在页面上删除了
+            data |= {f"static_gauge_spec-{i}": "0～50mm", f"static_gauge_serial-{i}": f"BF-{i:02d}"}
+    data |= {"static_gauge_spec-41": "", "static_gauge_serial-41": ""}  # 页面上添加、没有填写的行
+    data |= {"static_jack_spec-3": "320t", "static_pgauge_spec-3": "0～100MPa", "static_jack_serial-3": "QJD-01"}
+    assert client.post("/settings", data=data).status_code == 303
+    settings = load_settings(dirs[0])
+    serials = [g.serial for g in models.dial_gauges(settings)]
+    assert len(serials) == 39 and serials[:8] == [f"BF-{i:02d}" for i in (0, 1, 2, 3, 4, 5, 6, 8)]
+    assert [j.serial for j in models.jack_sets(settings)] == ["QJD-01"]
+    # 重新打开：39 块依次排在第 0～38 行，另加一行空白
+    html = client.get("/settings").text
+    assert 'name="static_gauge_serial-38" value="BF-39"' in html
+    assert 'name="static_gauge_serial-39" value=""' in html and 'name="static_gauge_serial-40"' not in html
+
+
+def test_info_page_groups_gauges_by_spec(client, dirs, tmp_path):
+    """项目信息页按规格分组列出百分表，每组可全选（几十块表时便于勾选）。"""
+    save_settings(client, tmp_path)
+    project_id = new_project(client)
+    html = client.get(f"/pile-static-load/{project_id}/info").text
+    assert html.count("data-check-group") == 2 and html.count('data-check-all="1"') == 2
+    assert html.index("<strong>0～50mm</strong>") < html.index(f'value="{GAUGE_1}"') < html.index("<strong>0～30mm</strong>")
+    assert html.index("<strong>0～30mm</strong>") < html.index(f'value="{GAUGE_3}"')
+
+
+def test_settings_error_keeps_added_rows(client, dirs):
+    """有错时按提交的行（含页面上添加的）原样显示，错误提示对应到行。"""
+    data = COMPANY_FORM | full_settings_params() | STATIC_SETTINGS | {
+        "static_gauge_spec-9": "0～50mm", "static_gauge_serial-9": "BF-09",
+        "static_gauge_spec-12": "0～50mm", "static_gauge_serial-12": "BF-09",  # 重复
+    }
+    r = client.post("/settings", data=data)
+    assert r.status_code == 400
+    assert 'name="static_gauge_serial-9" value="BF-09"' in r.text and 'name="static_gauge_serial-12" value="BF-09"' in r.text
+    assert "编号“BF-09”重复" in r.text and 'name="static_gauge_serial-13"' not in r.text
+
+
+def test_old_jack_sets_still_ticked(client, dirs, tmp_path):
+    """升级前保存的设置和项目（每套两个编号）：读取时用同样的规则合成一个编号，项目里勾选的仍显示为勾选，
+    不会变成“设置中已没有”；设置页显示合成后的编号。"""
+    import json
+    from reportgen.common.settings import save_settings as write_settings
+    save_settings(client, tmp_path)
+    project_id = new_project(client)
+    old = [{"jack_spec": "320t", "jack_serial": "QJD-01", "gauge_spec": "0～100MPa", "gauge_serial": "QJD-01"},
+           {"jack_spec": "500t", "jack_serial": "QJD-02", "gauge_spec": "0～60MPa", "gauge_serial": "YLB-02"}]
+    settings = load_settings(dirs[0])
+    settings.report_types[models.REPORT_TYPE]["jack_sets"] = old
+    write_settings(settings, dirs[0])
+    path = dirs[0] / f"{project_id}.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["data"]["jack_sets"] = old[1:]
+    path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+
+    html = client.get(f"/pile-static-load/{project_id}/info").text
+    assert 'value="j|500t|0～60MPa|QJD-02、YLB-02" checked' in html and "设置中已没有" not in html
+    assert 'value="j|320t|0～100MPa|QJD-01" >' in html  # 没勾选
+    assert 'name="static_jack_serial-1" value="QJD-02、YLB-02"' in client.get("/settings").text
 
 
 def test_ticked_instrument_kept_after_settings_change(client, dirs, tmp_path):
@@ -231,7 +297,7 @@ def test_ticked_instrument_kept_after_settings_change(client, dirs, tmp_path):
     data = COMPANY_FORM | full_settings_params() | STATIC_SETTINGS | {"static_gauge_serial-3": "", "static_gauge_spec-3": ""}
     assert client.post("/settings", data=data).status_code == 303
     html = client.get(f"/pile-static-load/{project_id}/info").text
-    assert "BF-03（0～30mm） <span class=\"muted\">设置中已没有</span>" in html
+    assert "BF-03 <span class=\"muted\">设置中已没有</span>" in html
     assert client.post(f"/pile-static-load/{project_id}/info", data=INFO_FORM | {"gauge": [GAUGE_3], "jack": [JACK_1]}).status_code == 303
     assert [g.serial for g in load(dirs, project_id).dial_gauges] == ["BF-03"]
     # 取消勾选后，设置中已没有的就不再显示

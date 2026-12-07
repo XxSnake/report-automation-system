@@ -172,11 +172,19 @@ def instrument_options(project: StaticLoadProject, settings) -> tuple[list, list
     return gauges, jacks
 
 
+def gauge_groups(gauges: list) -> list[tuple[str, list]]:
+    """项目信息页按规格分组列出百分表（按第一次出现的顺序），几十块表时便于整组勾选。"""
+    groups: dict[str, list] = {}
+    for g in gauges:
+        groups.setdefault(g.spec, []).append(g)
+    return list(groups.items())
+
+
 def option_value(item) -> str:
     """勾选框的值：由规格和编号组成（不用序号，设置在两次打开之间变了也不会勾错）。"""
     if isinstance(item, models.DialGauge):
         return f"g|{item.spec}|{item.serial}"
-    return f"j|{item.jack_spec}|{item.jack_serial}|{item.gauge_spec}|{item.gauge_serial}"
+    return f"j|{item.jack_spec}|{item.gauge_spec}|{item.serial}"
 
 
 def _info_page(request, project, values, errors, status_code=200, checked=None):
@@ -188,7 +196,7 @@ def _info_page(request, project, values, errors, status_code=200, checked=None):
         values=values, errors=errors, participant_roles=PARTICIPANT_ROLES,
         report_no_prefix=models.report_no_prefix(settings_of(request)),
         test_dates=calc.date_header_text(inputs.dates),
-        gauge_options=gauges, jack_options=jacks, settings_gauges=models.dial_gauges(settings),
+        gauge_options=gauges, gauge_groups=gauge_groups(gauges), jack_options=jacks, settings_gauges=models.dial_gauges(settings),
         settings_jacks=models.jack_sets(settings),
         option_value=option_value,
         checked=checked if checked is not None else {option_value(x) for x in project.dial_gauges + project.jack_sets},

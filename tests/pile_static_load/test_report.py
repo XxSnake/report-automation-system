@@ -54,7 +54,7 @@ def test_first_page_table(built):
     table = wr.table_starting_with(doc.element.body, "委托单位")
     texts = [wr.text(p) for p in table.iter(qn("w:p"))]
     i = texts.index("百分表（0～50mm）：BF-01、BF-02、BF-03、BF-04")
-    assert texts[i + 1] == "千斤顶（320t）及压力表（0～100MPa）：QJD-01、YLB-01"
+    assert texts[i + 1] == "千斤顶（320t）及压力表（0～100MPa）：QJD-01"  # 一套一个编号（用户 2026-12-07）
     assert not any("静载荷测试仪" in t for t in texts)  # 用户 2026-12-07：报告中没有这个设备
     i = texts.index("《建筑基桩检测技术规范》JGJ 106-2014")
     assert texts[i + 1] == "《建筑地基基础设计规范》GB 50007-2011"

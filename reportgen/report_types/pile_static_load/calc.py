@@ -157,9 +157,9 @@ def _with_spec(name: str, spec: str) -> str:
 
 def instrument_lines(dial_gauges: Iterable, jack_sets: Iterable) -> list[str]:
     """首页“检测仪器”各行：同规格的百分表合并为一行，编号用“、”连接（按勾选顺序）；
-    千斤顶及压力表每套一行。不写其他设备（用户 2026-12-07：报告中没有静载荷测试仪）。
+    千斤顶及压力表每套一行，一套一个编号（用户 2026-12-07）。不写其他设备（用户 2026-12-07：报告中没有静载荷测试仪）。
 
-    dial_gauges 的元素有 spec、serial；jack_sets 的元素有 jack_spec、jack_serial、gauge_spec、gauge_serial。
+    dial_gauges 的元素有 spec、serial；jack_sets 的元素有 jack_spec、gauge_spec、serial。
     """
     lines = []
     by_spec: dict[str, list[str]] = {}
@@ -168,8 +168,7 @@ def instrument_lines(dial_gauges: Iterable, jack_sets: Iterable) -> list[str]:
     for spec, serials in by_spec.items():
         lines.append(f"{_with_spec('百分表', spec)}：{'、'.join(serials)}")
     for j in jack_sets:
-        serials = "、".join(s for s in (j.jack_serial, j.gauge_serial) if s)
-        lines.append(f"{_with_spec('千斤顶', j.jack_spec)}及{_with_spec('压力表', j.gauge_spec)}：{serials}")
+        lines.append(f"{_with_spec('千斤顶', j.jack_spec)}及{_with_spec('压力表', j.gauge_spec)}：{j.serial}")
     return lines
 
 
