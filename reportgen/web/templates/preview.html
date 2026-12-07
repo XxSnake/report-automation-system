@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import pdf_preview_card %}
 {% block title %}预览与导出{% endblock %}
 
 {% macro problem_list(items) -%}
@@ -69,6 +70,8 @@
   <div class="flash flash-ok">录入完整，可以导出。</div>
   {% endif %}
 </div>
+
+{{ pdf_preview_card(base, [("report", "检验检测报告", check.report_ok), ("raw", "原始记录表", check.raw_ok)]) }}
 
 <section class="card">
   <h2>检测结果预览 <small>按房间取值（多点取平均），按报告保留位数修约；{{ project.info.building_class.label if project.info.building_class else "" }}</small></h2>

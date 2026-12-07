@@ -32,7 +32,7 @@ def sample_settings() -> Settings:
         company_fax="0000-0000001",
     )
     models.set_report_no_prefix(s, "SL-")
-    models.set_instruments(s, GAUGES, JACKS, "静载荷测试仪：示例主机 1")
+    models.set_instruments(s, GAUGES, JACKS)
     return s
 
 

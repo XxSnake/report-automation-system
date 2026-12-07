@@ -18,16 +18,14 @@ def test_round_trip(tmp_path):
     assert loaded.piles == {"76#": project.piles["76#"]}
     assert [f.filename for f in loaded.files] == [f.filename for f in project.files]
     assert loaded.dial_gauges == project.dial_gauges and loaded.jack_sets == project.jack_sets
-    assert loaded.fixed_instruments == "静载荷测试仪：示例主机 1"
+    assert "fixed_instruments" not in models.to_dict(loaded)  # 固定文字已去掉（用户 2026-12-07）
     assert loaded.info == project.info
 
 
-def test_new_project_takes_fixed_instruments_from_settings():
-    """新建项目只套用固定文字；百分表、千斤顶及压力表每份报告勾选，默认不勾。"""
+def test_new_project_instruments_not_ticked():
+    """百分表、千斤顶及压力表每份报告勾选，新建项目默认不勾。"""
     project = models.new_project(sample_settings())
-    assert project.fixed_instruments == "静载荷测试仪：示例主机 1"
     assert project.dial_gauges == [] and project.jack_sets == []
-    assert models.new_project().fixed_instruments == ""
 
 
 def test_instrument_settings_round_trip():
@@ -37,15 +35,19 @@ def test_instrument_settings_round_trip():
     assert "instruments" not in s.report_types[models.REPORT_TYPE]
 
 
-def test_old_instrument_text_is_kept():
-    """上一版的“检测仪器清单”（多行文字）：设置和项目中都当作固定文字读取，内容不丢。"""
+def test_old_instrument_text_is_ignored():
+    """旧版的“检测仪器清单”（instruments）和“固定文字”（fixed_instruments）已不用：读取时忽略，
+    保存设置时去掉（用户 2026-12-07：报告中没有静载荷测试仪）。"""
     from reportgen.common.settings import Settings
-    s = Settings(report_types={models.REPORT_TYPE: {"instruments": "百分表：旧写法"}})
-    assert models.fixed_instruments(s) == "百分表：旧写法" and models.dial_gauges(s) == []
+    from .factory import GAUGES, JACKS
+    s = Settings(report_types={models.REPORT_TYPE: {"instruments": "旧写法", "fixed_instruments": "静载荷测试仪：旧"}})
+    assert models.dial_gauges(s) == []
+    models.set_instruments(s, GAUGES, JACKS)
+    assert not {"instruments", "fixed_instruments"} & set(s.report_types[models.REPORT_TYPE])
     d = models.to_dict(models.StaticLoadProject())
-    del d["fixed_instruments"], d["dial_gauges"], d["jack_sets"]
-    d["instruments"] = "百分表：旧写法"
-    assert models.from_dict(d).fixed_instruments == "百分表：旧写法"
+    d["instruments"], d["fixed_instruments"] = "旧写法", "静载荷测试仪：旧"
+    loaded = models.from_dict(d)
+    assert loaded.dial_gauges == [] and loaded.jack_sets == []
 
 
 def test_pile_ra_and_type():

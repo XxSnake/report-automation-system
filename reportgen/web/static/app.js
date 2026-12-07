@@ -449,6 +449,80 @@ function initData() {
   if (firstError) firstError.focus();
 }
 
+// ---------------------------------------------------------------- 在网页里预览报告
+
+/** 点“预览……”：先取回服务器生成的 PDF（用 WPS 排版），再显示在下面的框里；生成期间显示已等待的秒数，
+ *  出错时把原因显示在框里。不靠 iframe 的 load 事件判断是否完成：有的浏览器把 PDF 当下载、不触发 load。 */
+function initPdfPreview() {
+  const card = document.getElementById("pdf-preview");
+  if (!card) return;
+  const frame = card.querySelector(".pdf-frame");
+  const iframe = frame.querySelector("iframe");
+  const loading = card.querySelector(".pdf-loading");
+  const elapsed = card.querySelector(".pdf-elapsed");
+  const message = card.querySelector(".pdf-message");
+  const open = card.querySelector("[data-pdf-open]");
+  const buttons = [...card.querySelectorAll("[data-pdf-preview]")];
+  let timer = null;
+  let request = null;
+  let blobUrl = null;
+
+  function finish() {
+    clearInterval(timer);
+    loading.hidden = true;
+  }
+
+  function showError(html) {
+    iframe.hidden = true;
+    message.hidden = false;
+    message.innerHTML = html;
+  }
+
+  buttons.forEach((button) =>
+    button.addEventListener("click", async () => {
+      const url = button.dataset.pdfPreview;
+      if (request) request.abort();
+      const controller = new AbortController();
+      request = controller;
+      buttons.forEach((b) => b.classList.toggle("active", b === button));
+      frame.hidden = false;
+      loading.hidden = false;
+      message.hidden = true;
+      iframe.hidden = true;
+      open.href = url;
+      open.hidden = false;
+      const start = Date.now();
+      clearInterval(timer);
+      elapsed.textContent = "";
+      timer = setInterval(() => (elapsed.textContent = `（已等待 ${Math.round((Date.now() - start) / 1000)} 秒）`), 1000);
+      frame.scrollIntoView({ behavior: "smooth", block: "start" });
+      try {
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) {
+          // 服务器返回的说明页（预览失败 / 还不能预览）：取出其中的说明显示
+          const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+          const box = doc.querySelector(".card");
+          showError(box ? box.outerHTML : `<p class="error">预览失败（${response.status}）</p>`);
+          return;
+        }
+        const blob = await response.blob();
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
+        blobUrl = URL.createObjectURL(blob);
+        iframe.src = blobUrl;
+        iframe.hidden = false;
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        showError('<p class="error">无法生成预览：没有连上本系统（是否已经退出？）。</p>');
+      } finally {
+        if (request === controller) {
+          finish();
+          request = null;
+        }
+      }
+    })
+  );
+}
+
 // ---------------------------------------------------------------- 退出系统
 
 function initExit() {
@@ -485,3 +559,4 @@ initTrackedForms();
 initConfirmForms();
 initFlash();
 initExit();
+initPdfPreview();

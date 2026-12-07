@@ -104,10 +104,10 @@ class StaticLoadProject:
     total_piles: int | None = None  # 施工总根数（计算抽检比例）
     ra: Decimal | None = None  # 设计单桩竖向抗压承载力特征值 Ra (kN)，全项目一个值（§3.2）
     # 检测仪器（用户 2026-12-03 确定）：百分表、千斤顶及压力表在本机设置中录入全部，每份报告勾选；
-    # 勾选时把规格和编号复制进项目，以后改了设置，旧项目的仪器不变。另有固定文字（新建时取本机设置，可修改）
+    # 勾选时把规格和编号复制进项目，以后改了设置，旧项目的仪器不变。
+    # 报告中只列这两类，不写静载荷测试仪等其他设备（用户 2026-12-07 确定，原先的“固定文字”已去掉）
     dial_gauges: list[DialGauge] = field(default_factory=list)
     jack_sets: list[JackSet] = field(default_factory=list)
-    fixed_instruments: str = ""
     files: list[PileFile] = field(default_factory=list)  # 上传的仪器文件，每根桩一个
     piles: dict[str, PileSetting] = field(default_factory=dict)  # 键为桩号
 
@@ -135,11 +135,8 @@ class StaticLoadProject:
 
 
 def new_project(settings: Settings | None = None) -> StaticLoadProject:
-    """新建项目；检测仪器的固定文字取本机设置（每个项目可修改）。百分表、千斤顶及压力表由每份报告勾选。"""
-    project = StaticLoadProject()
-    if settings is not None:
-        project.fixed_instruments = fixed_instruments(settings)
-    return project
+    """新建项目。百分表、千斤顶及压力表由每份报告勾选（settings 保留为与其他报告类型一致的参数）。"""
+    return StaticLoadProject()
 
 
 # ---------------------------------------------------------------- 本机设置
@@ -182,21 +179,14 @@ def jack_sets(settings: Settings) -> list[JackSet]:
             for i in items if isinstance(i, dict) and (_text(i.get("jack_serial")) or _text(i.get("gauge_serial")))]
 
 
-def fixed_instruments(settings: Settings) -> str:
-    """每份报告都写的检测仪器固定文字（多行）。旧版设置的“检测仪器清单”（instruments）当作固定文字读取。"""
-    section = _section(settings)
-    if "fixed_instruments" in section:
-        return _text(section["fixed_instruments"])
-    return _text(section.get("instruments"))
-
-
-def set_instruments(settings: Settings, gauges: list[DialGauge], jacks: list[JackSet], fixed: str) -> None:
+def set_instruments(settings: Settings, gauges: list[DialGauge], jacks: list[JackSet]) -> None:
     section = settings.section(REPORT_TYPE)
-    section.pop("instruments", None)  # 旧版的检测仪器清单，已改为 fixed_instruments
+    # 旧版的“检测仪器清单”（instruments）和“固定文字”（fixed_instruments）已不用（用户 2026-12-07），保存时去掉
+    section.pop("instruments", None)
+    section.pop("fixed_instruments", None)
     section["dial_gauges"] = [{"spec": g.spec, "serial": g.serial} for g in gauges]
     section["jack_sets"] = [{"jack_spec": j.jack_spec, "jack_serial": j.jack_serial,
                              "gauge_spec": j.gauge_spec, "gauge_serial": j.gauge_serial} for j in jacks]
-    section["fixed_instruments"] = normalize_lines(fixed)
 
 
 def normalize_lines(text: str) -> str:
@@ -354,7 +344,6 @@ def to_dict(project: StaticLoadProject) -> dict:
         "dial_gauges": [{"spec": g.spec, "serial": g.serial} for g in project.dial_gauges],
         "jack_sets": [{"jack_spec": j.jack_spec, "jack_serial": j.jack_serial,
                        "gauge_spec": j.gauge_spec, "gauge_serial": j.gauge_serial} for j in project.jack_sets],
-        "fixed_instruments": project.fixed_instruments,
         "files": [{"stored": f.stored, "filename": f.filename, "uploaded_at": f.uploaded_at} for f in project.files],
         "piles": {
             no: {"ra": _dec(s.ra), "failed": s.failed, "pile_type": s.pile_type,
@@ -396,8 +385,7 @@ def from_dict(d: dict) -> StaticLoadProject:
         dial_gauges=[DialGauge(g.get("spec", ""), g.get("serial", "")) for g in d.get("dial_gauges", [])],
         jack_sets=[JackSet(j.get("jack_spec", ""), j.get("jack_serial", ""), j.get("gauge_spec", ""),
                            j.get("gauge_serial", "")) for j in d.get("jack_sets", [])],
-        # 旧版项目的“检测仪器”（instruments，多行文字）当作固定文字，内容不丢；新增字段有默认值，不升 schema_version
-        fixed_instruments=d.get("fixed_instruments", d.get("instruments", "")),
+        # 旧版项目的 instruments / fixed_instruments（检测仪器固定文字）已不用，读取时忽略（用户 2026-12-07）
         files=[PileFile(f.get("stored", ""), f.get("filename", ""), f.get("uploaded_at", "")) for f in d.get("files", [])],
         piles=piles,
     )

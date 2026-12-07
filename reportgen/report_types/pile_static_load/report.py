@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -160,11 +161,12 @@ def build_report(
 
     doc = docx.Document(str(template))
     body = doc.element.body
+    first_page_lines = _first_page_row_lines(body)  # 模板首页表格各行的行数（填数之前）
     _fill_cover(body, project.info.project_name, project.info.client)
     wr.fix_statement(body, STATEMENT_6)
     # 封面单独一节、不计页数，声明页为第 1 页（所有报告相同）
     wr.cover_own_section(doc, wr.find_paragraph(body, lambda t: t.strip() == "声明", "“声明”标题"))
-    _fix_first_page(body, calc.instrument_lines(project.dial_gauges, project.jack_sets, project.fixed_instruments))
+    _fix_first_page(body, calc.instrument_lines(project.dial_gauges, project.jack_sets))
     wr.fill_signature(body, wr.sign_slots(_text_width(doc.sections[-1])))
     _fix_text(body)
     _fill_results(body, paragraphs.results)
@@ -177,6 +179,7 @@ def build_report(
     _fill_appendix(doc, [p.test for p in inputs.piles], project.info.project_name)
 
     wr.fill_placeholders(doc, values)
+    _fit_first_page(body, first_page_lines)
     # “共 N 页”为本节页数（不含封面）；缓存值写估计的页数，Word 打开时重新计算
     wr.use_page_count_field(header.element, cached="15", field_name="SECTIONPAGES",
                             display=str(estimated_pages(len(results))))
@@ -356,7 +359,7 @@ def _cover_blip(body: etree._Element) -> etree._Element:
 def _fix_first_page(body: etree._Element, lines: list[str]) -> None:
     """首页：检测仪器（多行，每行一段）、检测依据、说明第 2 条；报告日期靠右，“一、工程概况”从新的一页开始。"""
     table = wr.table_starting_with(body, "委托单位")
-    # 检测仪器：本项目勾选的百分表、千斤顶及压力表和固定文字（§6 第 6 条），每行一段
+    # 检测仪器：本项目勾选的百分表、千斤顶及压力表（§6 第 6 条），每行一段；不写静载荷测试仪（用户 2026-12-07）
     p = wr.find_paragraph(table, lambda t: t.strip() == "{{instruments}}", "首页检测仪器")
     set_paragraph_text(p, lines[0])
     for line in reversed(lines[1:]):
@@ -381,6 +384,94 @@ def _fix_first_page(body: etree._Element, lines: list[str]) -> None:
     fmt.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     fmt.first_line_indent = 0
     wr.page_break_before(body, _starting(body, "一、工程概况", "“一、工程概况”标题"))
+
+
+# 首页表格要始终留在一页上（用户 2026-12-07，WPS 实测）：模板中“检测结论”一行的最小高度（4442 缇，约 7.8 cm）
+# 让表格正好占满首页；上面各行比模板多出几行字时（检测日期多、勾选的仪器多……），表格变高，
+# “报告日期”就被挤到下一页，留下几乎空白的一页。按各格文字估计行数，比模板多出几行，就把“检测结论”一行的
+# 最小高度减少几行的高度，再多留一点余量（WPS 的排版比估计略紧）；但不小于结论文字本身需要的高度。
+_FIRST_PAGE_LINE = 330  # 缇：首页表格五号字一行的高度（含行距），略往大估
+_FIRST_PAGE_SLACK = 400  # 缇：余量（约 0.7 cm）
+_FIRST_PAGE_CHAR = 210  # 缇：五号字（10.5 磅）一个汉字宽
+_CELL_PADDING = 220  # 缇：格子左右边距合计
+
+
+def _cell_lines(tc: etree._Element) -> int:
+    """格子里文字大约占几行：每段按格宽折行。"""
+    width_el = tc.find(qn("w:tcPr") + "/" + qn("w:tcW"))
+    width = int(width_el.get(qn("w:w"))) if width_el is not None and width_el.get(qn("w:w")) else 2000
+    per_line = max(1.0, (width - _CELL_PADDING) / _FIRST_PAGE_CHAR)
+    total = 0
+    for p in tc.iter(W_P):
+        segments, current = [], ""
+        for el in p.iter(qn("w:t"), qn("w:br")):  # 手动换行分开算
+            if el.tag == qn("w:br"):
+                segments.append(current)
+                current = ""
+            else:
+                current += el.text or ""
+        segments.append(current)
+        total += sum(max(1, math.ceil(wr.em_width(s.strip()) / per_line)) for s in segments)
+    return total
+
+
+def _first_page_row_lines(body: etree._Element) -> list[int]:
+    table = wr.table_starting_with(body, "委托单位")
+    return [max(_cell_lines(tc) for tc in wr.cells(tr)) for tr in table.findall(W_TR)]
+
+
+def _wrap_dates(tc: etree._Element) -> None:
+    """检测日期不连续时（“2023.09.01、2023.09.08、……”）按格宽自己分行：每行放得下几个就放几个，
+    行末是“、”，下一行从日期开始；左对齐。原来交给 WPS/LibreOffice 折行，两端对齐时“、”被拉开，
+    或者“、”落到下一行行首（用户 2026-12-07）。"""
+    paragraphs = list(tc.iter(W_P))
+    if len(paragraphs) != 1:
+        return
+    p = paragraphs[0]
+    Paragraph(p, None).paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    items = [s for s in wr.text(p).strip().split("、") if s]
+    width_el = tc.find(qn("w:tcPr") + "/" + qn("w:tcW"))
+    width = int(width_el.get(qn("w:w"))) if width_el is not None and width_el.get(qn("w:w")) else 2000
+    capacity = (width - _CELL_PADDING) / _FIRST_PAGE_CHAR
+    lines, line = [], ""
+    for k, item in enumerate(items):
+        piece = item + ("、" if k < len(items) - 1 else "")
+        if line and wr.em_width(line + piece) > capacity:
+            lines.append(line)
+            line = ""
+        line += piece
+    lines.append(line)
+    if len(lines) == 1:
+        return
+    runs = list(p.iter(W_R))
+    rpr = runs[0].find(qn("w:rPr")) if runs else None
+    for r in runs:
+        r.getparent().remove(r)
+    for k, s in enumerate(lines):
+        run = etree.SubElement(p, W_R)
+        if rpr is not None:
+            run.append(copy.deepcopy(rpr))
+        if k:
+            etree.SubElement(run, qn("w:br"))
+        wr.set_t(etree.SubElement(run, qn("w:t")), s)
+
+
+def _fit_first_page(body: etree._Element, template_lines: list[int]) -> None:
+    table = wr.table_starting_with(body, "委托单位")
+    rows = table.findall(W_TR)
+    k = next(i for i, tr in enumerate(rows) if wr.text(tr).strip() == "检测结论")
+    for tr in rows[:k]:
+        tcs = wr.cells(tr)
+        if wr.text(tcs[0]).replace(" ", "").strip() == "检测日期":
+            _wrap_dates(tcs[1])
+    now = _first_page_row_lines(body)
+    extra = sum(max(0, a - b) for a, b in zip(now[:k], template_lines[:k]))
+    height = rows[k + 1].find(qn("w:trPr") + "/" + qn("w:trHeight"))
+    if height is None:
+        return
+    needed = _cell_lines(wr.cells(rows[k + 1])[0]) * _FIRST_PAGE_LINE + 300
+    old = int(height.get(qn("w:val")))
+    height.set(qn("w:val"), str(max(needed, old - extra * _FIRST_PAGE_LINE - _FIRST_PAGE_SLACK)))
 
 
 # ---------------------------------------------------------------- 正文固定修正（§6）

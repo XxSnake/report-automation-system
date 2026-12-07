@@ -67,7 +67,6 @@ def settings_values(settings: Settings) -> dict[str, str]:
         "pile_instrument_model": model,
         "pile_instrument_serial": serial,
         "static_report_no_prefix": static_models.report_no_prefix(settings),
-        "static_fixed_instruments": static_models.fixed_instruments(settings),
     }
     for i, g in enumerate(static_models.dial_gauges(settings)):
         values |= {f"static_gauge_spec-{i}": g.spec, f"static_gauge_serial-{i}": g.serial}
@@ -192,7 +191,7 @@ async def save_settings_route(request: Request):
         pile_models.set_instrument(settings, f.text("pile_instrument_model"), f.text("pile_instrument_serial"))
     if "static_report_no_prefix" in form:  # 静载分区
         static_models.set_report_no_prefix(settings, f.text("static_report_no_prefix"))
-        static_models.set_instruments(settings, static_gauges, static_jacks, f.text("static_fixed_instruments"))
+        static_models.set_instruments(settings, static_gauges, static_jacks)
 
     root.mkdir(parents=True, exist_ok=True)
     for name, _ in LOGO_FIELDS:

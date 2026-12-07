@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import pdf_preview_card %}
 {% block title %}预览与导出{% endblock %}
 
 {% macro problem_list(items) -%}
@@ -58,6 +59,8 @@
   <div class="flash flash-ok">录入完整，可以导出。</div>
   {% endif %}
 </div>
+
+{{ pdf_preview_card(base, [("report", "检验检测报告", not input_errors and not report_errors)]) }}
 
 <section class="card">
   <h2>统计 <small>百分比按 GB/T 8170 修约到两位小数</small></h2>

@@ -47,6 +47,7 @@ from reportgen.report_types.indoor_air.sampling import (
 )
 from reportgen.report_types.indoor_air.standards import POLLUTANTS, BuildingClass, Method
 
+from . import pdf_preview
 from .forms import FieldError, FormReader, fmt, parse_decimal, parse_int, split_names
 from .templating import data_dir, download_headers, output_dir, render, settings_of, store
 
@@ -174,6 +175,7 @@ def copy_route(request: Request, project_id: str):
 def delete_project(request: Request, project_id: str):
     project = load_project(request, project_id)
     store(request).delete(project.id)
+    pdf_preview.remove_previews(request, project.id)
     name = project.info.project_name or project.info.report_no or "未命名项目"
     return RedirectResponse(f"/?deleted={quote(name)}", status_code=303)
 
@@ -694,6 +696,31 @@ def _export_raw(request, project, result) -> Path:
 def _export_report(request, project, result) -> Path:
     out = report.write_report(project, result, settings_of(request), output_dir(request), data_dir(request))
     return out.path
+
+
+# 网页预览（用户 2026-12-07）：生成到临时文件夹，用 WPS 转成 PDF 内嵌显示；不保存到 output/
+PREVIEW_KINDS = {"report": "检验检测报告", "raw": "原始记录表"}
+
+
+@router.get(PREFIX + "/{project_id}/preview/{kind}.pdf")
+def preview_pdf(request: Request, project_id: str, kind: str):
+    if kind not in PREVIEW_KINDS:
+        raise HTTPException(404, "没有这种预览")
+    project = load_project(request, project_id)
+    settings = settings_of(request)
+
+    def build(tmp: Path) -> Path:
+        result = calc.calculate(project)
+        if kind == "raw":
+            path = tmp / "raw.xlsx"
+            raw_records.build_raw_records(project, result, settings.company).save(path)
+        else:
+            path = tmp / "report.docx"
+            report.build_report(project, result, settings, data_dir(request)).document.save(str(path))
+        return path
+
+    title = f"{project.output_report_no or '未填写报告编号'} {PREVIEW_KINDS[kind]}"
+    return pdf_preview.pdf_response(request, project.id, kind, title, build)
 
 
 @router.get(PREFIX + "/{project_id}/export/{kind}")

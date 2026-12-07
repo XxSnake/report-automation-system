@@ -28,6 +28,8 @@ include = ["reportgen*"]
 "reportgen.report_types.indoor_air" = ["assets/*.xlsx", "assets/*.docx"]
 # 录入界面的页面模板和样式、脚本
 "reportgen.web" = ["templates/*.html", "static/*"]
+# 网页预览时调用 WPS 导出 PDF 的脚本（UTF-8 带 BOM）
+"reportgen.common" = ["*.ps1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

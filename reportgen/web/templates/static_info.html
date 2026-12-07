@@ -43,7 +43,7 @@
     </fieldset>
   </div>
   <fieldset class="card">
-    <legend>检测仪器 <small>勾选本次使用的；报告首页“检测仪器”中同规格的百分表合并为一行，千斤顶及压力表每套一行，最后是固定文字</small></legend>
+    <legend>检测仪器 <small>勾选本次使用的；报告首页“检测仪器”中同规格的百分表合并为一行，千斤顶及压力表每套一行</small></legend>
     {% if not gauge_options and not jack_options %}
     <p class="warn">“设置”页还没有录入百分表和千斤顶及压力表，请先到 <a href="/settings#pile-static-load">设置</a> 录入。</p>
     {% endif %}
@@ -65,11 +65,6 @@
       {% endfor %}
       </div>
     </div>
-    <label class="field wide">
-      <span class="label">固定文字</span>
-      <span class="control"><textarea name="fixed_instruments" rows="2">{{ values.get("fixed_instruments", "") }}</textarea></span>
-      <span class="hint">每行一项，每份报告都写。新建项目时取“设置”页的固定文字，这里可以修改。</span>
-    </label>
   </fieldset>
 
   {% call save_bar() %}{% endcall %}
