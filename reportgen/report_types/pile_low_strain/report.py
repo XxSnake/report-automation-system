@@ -39,7 +39,7 @@ from .readers import PileRecord, Waveforms
 TEMPLATE = Path(__file__).parent / "assets" / "report_reference.docx"
 
 # 封面“工程名称”“委托单位”“检测类别”三栏，做法与室内空气相同（下划线起止对齐、长名称换行）
-COVER = CoverLayout(label_start=1400, line_end=8400)
+COVER = CoverLayout(label_start=1400)  # 下划线右端用公共默认值，三种报告一致
 _COVER_TEMPLATE_LINES = 3  # 模板中三栏各 1 行；行数变化时增减封面下方的空段落，封面总高度不变
 _COVER_BLANKS_PER_LINE = 2
 

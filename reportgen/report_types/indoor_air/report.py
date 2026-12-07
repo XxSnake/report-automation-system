@@ -60,7 +60,7 @@ _PROJECT_INSTRUMENTS: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
 # 封面"工程名称""委托单位""检测类别"三栏：标签从版心左边 1400 缇开始，值从标签（5 个四号字）之后开始，
 # 下划线用带下划线的制表符画到同一个右端，三栏（含换行）的下划线起止都对齐（用户 2026-12-01 要求）。
 # 右端 8400 缇："民用建筑工程室内环境空气污染物浓度检测"（19 字）放得下，不换行。
-COVER = CoverLayout(label_start=1400, line_end=8400)
+COVER = CoverLayout(label_start=1400)  # 下划线右端用公共默认值，三种报告一致
 _COVER_LABEL_START = COVER.label_start
 _COVER_VALUE_START = COVER.value_start
 _COVER_LINE_END = COVER.line_end
@@ -404,6 +404,10 @@ def _fill_result_table(tbl: etree._Element, project: IndoorAirProject, result: P
         _set_cell_text(tc, f"≤{pollutant.limits[building_class]}")
     for tr in (header, standard):
         _set_row_props(tr, header=True)
+        # 表头、标准行与下面第一个房间的各行排在同一页：页末放不下时整体移到下一页，
+        # 不会把表头单独留在上一页末尾（用户 2026-12-07 反馈）
+        for p in tr.iter(W_P):
+            Paragraph(p, None).paragraph_format.keep_with_next = True
 
     for tr in data_rows:
         tbl.remove(tr)

@@ -256,8 +256,11 @@ class CoverLayout:
 
     label_start: int = 1400
     char_twips: int = 280  # 四号字（14 磅）一个汉字宽
-    line_end: int = 8400
+    # 下划线右端：值从 2800 开始，20 个汉字到 8400；再留半个字（140 缇），20 个字的名称放在一行时，
+    # 文字不会正好压在制表位上（Word 会把制表符挤到下一行）。用户 2026-12-07：20 字的工程名称不应换行
+    line_end: int = 8540
     label_chars: int = 5  # “工程名称：”
+    margin_em: float = 0.3  # 余量：字母、数字按半个汉字估算，实际可能略宽
 
     @property
     def value_start(self) -> int:
@@ -265,8 +268,8 @@ class CoverLayout:
 
     @property
     def line_em(self) -> float:
-        """每行可容纳的汉字数，留一点余量。"""
-        return (self.line_end - self.value_start) / self.char_twips - 0.7
+        """每行可容纳的汉字数（留一点余量）：默认 20.2，即一行最多 20 个汉字。"""
+        return (self.line_end - self.value_start) / self.char_twips - self.margin_em
 
 
 def em_width(s: str) -> float:
