@@ -286,6 +286,8 @@ form.inline { display: inline; }
 .warn.small { font-size: 12px; white-space: normal; max-width: 260px; }
 .instrument-table input { width: 100%; box-sizing: border-box; }
 .instrument-table td { padding: 2px 4px; }
+.instrument-table td.row-tools { width: 1%; white-space: nowrap; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 6px 0 0; font-size: 13px; }
 .check-list { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 8px; }
 .check-list label.inline { white-space: nowrap; }
 .field.wide .check-list input[type=checkbox] { width: auto; }

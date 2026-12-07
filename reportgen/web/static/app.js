@@ -3,6 +3,7 @@
  * - 有未保存的修改时，离开页面前提醒
  * - 房间布点：增删行、调整顺序、实时显示点数、面积档自动勾选
  * - 检测数据：一张总表，批量填充，从 Excel 粘贴一块数字（向下、向右填入）
+ * - 设置页的仪器表（静载百分表等）：添加、删除行，从 Excel 粘贴多行，行数不限
  */
 "use strict";
 
@@ -549,6 +550,88 @@ function initExit() {
       '<div class="exited"><h1>系统已退出</h1>' +
       "<p>可以关闭这个浏览器页面了。</p>" +
       "<p>再次使用时，双击桌面上的“检测报告系统”。</p></div>";
+  });
+}
+
+// ---------------------------------------------------------------- 可增加行的表格（设置页的仪器）
+
+/** 带 data-grow-table 的表格：“添加一行”、✕ 删除行、回车到下一行、从 Excel 粘贴多行（不够时自动加行）。
+ *  新行由表格中的 <template> 复制，把 __i__ 换成下一个行号（比已有的最大行号大 1；服务器按行号排序读取，
+ *  删除行后行号不连续也没关系）。 */
+function initGrowTables() {
+  document.querySelectorAll("table[data-grow-table]").forEach((table) => {
+    const tbody = table.tBodies[0];
+    const template = table.querySelector("template");
+    const form = table.closest("form");
+    const card = table.closest("fieldset") || table.parentElement;
+    let next = 0;
+    tbody.querySelectorAll("input[name]").forEach((input) => {
+      const m = input.name.match(/-(\d+)$/);
+      if (m) next = Math.max(next, Number(m[1]) + 1);
+    });
+
+    function addRow() {
+      const html = template.innerHTML.replace(/__i__/g, String(next++));
+      tbody.insertAdjacentHTML("beforeend", html.trim());
+      return tbody.lastElementChild;
+    }
+
+    const column = (input) => [...input.closest("tr").querySelectorAll("input")].indexOf(input);
+
+    card.querySelector("[data-add-row]").addEventListener("click", () => {
+      addRow().querySelector("input").focus();
+    });
+
+    tbody.addEventListener("click", (e) => {
+      if (!e.target.closest("[data-remove-row]")) return;
+      const row = e.target.closest("tr");
+      const neighbor = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      if (!tbody.rows.length) addRow();
+      if (form) setDirty(form, true);
+      const focus = (neighbor || tbody.rows[0]).querySelector("input");
+      if (focus) focus.focus();
+    });
+
+    // 回车：跳到下一行的同一列（最后一行时新增一行），不提交表单
+    tbody.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || !e.target.matches("input")) return;
+      e.preventDefault();
+      const row = e.target.closest("tr");
+      const target = row.nextElementSibling || addRow();
+      target.querySelectorAll("input")[column(e.target)].focus();
+    });
+
+    // 粘贴多行或多列：从当前格开始向下、向右填入，行不够时自动添加；只有一个值时照常粘贴
+    tbody.addEventListener("paste", (e) => {
+      const input = e.target;
+      if (!input.matches("input")) return;
+      const text = (e.clipboardData || window.clipboardData).getData("text");
+      const lines = text.replace(/\r/g, "").split("\n");
+      while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+      if (lines.length <= 1 && !text.includes("\t")) return;
+      e.preventDefault();
+      const c0 = column(input);
+      let row = input.closest("tr");
+      let missed = 0;
+      let last = input;
+      lines.forEach((line, i) => {
+        if (i > 0) row = row.nextElementSibling || addRow();
+        const inputs = row.querySelectorAll("input");
+        line.split("\t").forEach((value, j) => {
+          const target = inputs[c0 + j];
+          if (!target) {
+            if (value.trim()) missed++;
+            return;
+          }
+          target.value = value.trim();
+          last = target;
+        });
+      });
+      if (form) setDirty(form, true);
+      last.focus();
+      if (missed) alert(`有 ${missed} 个值超出了表格的列数，没有填入。请核对从哪一列开始粘贴。`);
+    });
   });
 }
 

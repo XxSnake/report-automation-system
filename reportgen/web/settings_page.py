@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 import json
 import posixpath
+import re
 import shutil
 import zipfile
 from datetime import datetime
@@ -76,23 +77,34 @@ def settings_values(settings: Settings) -> dict[str, str]:
     return values | params_values(models.default_params(settings))
 
 
-# 静载的百分表、千斤顶及压力表：设置页每类列出已有的，另留几行空白用来添加（保存后再出现新的空白行）
-STATIC_BLANK_GAUGES = 4
-STATIC_BLANK_JACKS = 2
+# 静载的百分表、千斤顶及压力表：设置页每类列出已有的，另留一行空白；页面上可以“添加一行”、删除行、从 Excel 粘贴多行，
+# 行数不限（用户 2026-12-07：百分表比较多）。行号由页面按顺序编，删除行后可能不连续，读取时按行号排序。
+_ROW_RE = re.compile(r"-(\d+)$")
 
 
-def _row_count(values: dict, prefix: str) -> int:
-    n = 0
-    while f"{prefix}-{n}" in values:
-        n += 1
-    return n
+def row_indexes(keys, prefix: str) -> list[int]:
+    """表单（或页面值）中某一列出现的全部行号，从小到大。"""
+    found = set()
+    for key in keys:
+        if key.startswith(prefix + "-"):
+            m = _ROW_RE.search(key)
+            if m and key == f"{prefix}-{m.group(1)}":
+                found.add(int(m.group(1)))
+    return sorted(found)
+
+
+def _rows_for_page(values: dict, prefix: str, blank: bool) -> list[int]:
+    """页面上要显示的行号：已有的各行，blank 为真时再加一行空白。"""
+    rows = row_indexes(values, prefix)
+    if blank or not rows:
+        rows.append(rows[-1] + 1 if rows else 0)
+    return rows
 
 
 def parse_static_instruments(f: FormReader):
     """设置页静载分区的百分表、千斤顶及压力表（空行忽略）。编号重复、有规格没编号时记到 f.errors。"""
     gauges, jacks, seen = [], [], {}
-    i = 0
-    while f"static_gauge_serial-{i}" in f.form:
+    for i in row_indexes(f.form.keys(), "static_gauge_serial"):
         spec, serial = f.text(f"static_gauge_spec-{i}"), f.text(f"static_gauge_serial-{i}")
         if serial:
             if serial in seen:
@@ -100,10 +112,9 @@ def parse_static_instruments(f: FormReader):
             seen[serial] = True
             gauges.append(static_models.DialGauge(spec, serial))
         elif spec:
-            f.errors[f"static_gauge_serial-{i}"] = "请填写编号（不用的行把规格也清空）"
-        i += 1
-    i, seen = 0, {}
-    while f"static_jack_serial-{i}" in f.form:
+            f.errors[f"static_gauge_serial-{i}"] = "请填写编号（不用的行把规格也清空，或者删除这一行）"
+    seen = {}
+    for i in row_indexes(f.form.keys(), "static_jack_serial"):
         texts = [f.text(f"static_{k}-{i}") for k in ("jack_spec", "jack_serial", "pgauge_spec", "pgauge_serial")]
         if texts[1] and texts[3]:
             key = (texts[1], texts[3])
@@ -113,12 +124,13 @@ def parse_static_instruments(f: FormReader):
             jacks.append(static_models.JackSet(*texts))
         elif any(texts):
             name = f"static_jack_serial-{i}" if not texts[1] else f"static_pgauge_serial-{i}"
-            f.errors[name] = "千斤顶编号和压力表编号都要填写（不用的行全部清空）"
-        i += 1
+            f.errors[name] = "千斤顶编号和压力表编号都要填写（不用的行全部清空，或者删除这一行）"
     return gauges, jacks
 
 
 def _page(request: Request, settings: Settings, values, errors, status_code=200, import_error: str = ""):
+    # 保存出错时按提交的行显示（不另加空行，行号与错误提示对应）；正常打开时另加一行空白
+    blank = not errors
     root = data_dir(request)
     logos = {}
     for name, label in LOGO_FIELDS:
@@ -145,8 +157,8 @@ def _page(request: Request, settings: Settings, values, errors, status_code=200,
         saved=request.query_params.get("saved") == "1",
         imported=request.query_params.get("imported") == "1",
         import_error=import_error,
-        static_gauge_rows=_row_count(values, "static_gauge_serial") + STATIC_BLANK_GAUGES,
-        static_jack_rows=_row_count(values, "static_jack_serial") + STATIC_BLANK_JACKS,
+        static_gauge_rows=_rows_for_page(values, "static_gauge_serial", blank),
+        static_jack_rows=_rows_for_page(values, "static_jack_serial", blank),
     )
 
 

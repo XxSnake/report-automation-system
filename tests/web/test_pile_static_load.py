@@ -87,7 +87,8 @@ def test_settings_section(client, dirs, tmp_path):
     assert models.jack_sets(settings) == [models.JackSet("320t", "QJD-01", "0～100MPa", "YLB-01")]
     html = client.get("/settings").text
     assert "基桩静载试验" in html and 'value="BF-03"' in html
-    assert 'name="static_gauge_serial-6"' in html and 'name="static_gauge_serial-7"' not in html  # 3 块 + 4 行空白
+    assert 'name="static_gauge_serial-3"' in html and 'name="static_gauge_serial-4"' not in html  # 3 块 + 1 行空白
+    assert "data-add-row" in html and 'name="static_gauge_serial-__i__"' in html  # “添加一行”用的模板行
     # 不含静载输入框的提交不改动静载的设置
     client.post("/settings", data=COMPANY_FORM | full_settings_params())
     assert models.report_no_prefix(load_settings(dirs[0])) == "XX-JZJC-"
@@ -221,6 +222,38 @@ def test_settings_instrument_errors(client, dirs):
     assert r.status_code == 400
     assert "编号“BF-01”重复" in r.text and "请填写编号" in r.text and "千斤顶编号和压力表编号都要填写" in r.text
     assert models.dial_gauges(load_settings(dirs[0])) == []  # 有错时不保存
+
+
+def test_settings_many_gauges_and_row_gaps(client, dirs):
+    """百分表行数不限（用户 2026-12-07）；页面上删除行后行号不连续，按行号顺序读取。"""
+    data = COMPANY_FORM | full_settings_params() | {"static_report_no_prefix": "XX-JZJC-"}
+    for i in range(40):
+        if i != 7:  # 第 7 行在页面上删除了
+            data |= {f"static_gauge_spec-{i}": "0～50mm", f"static_gauge_serial-{i}": f"BF-{i:02d}"}
+    data |= {"static_gauge_spec-41": "", "static_gauge_serial-41": ""}  # 页面上添加、没有填写的行
+    data |= {"static_jack_spec-3": "320t", "static_jack_serial-3": "QJD-01",
+             "static_pgauge_spec-3": "0～100MPa", "static_pgauge_serial-3": "YLB-01"}
+    assert client.post("/settings", data=data).status_code == 303
+    settings = load_settings(dirs[0])
+    serials = [g.serial for g in models.dial_gauges(settings)]
+    assert len(serials) == 39 and serials[:8] == [f"BF-{i:02d}" for i in (0, 1, 2, 3, 4, 5, 6, 8)]
+    assert [j.jack_serial for j in models.jack_sets(settings)] == ["QJD-01"]
+    # 重新打开：39 块依次排在第 0～38 行，另加一行空白
+    html = client.get("/settings").text
+    assert 'name="static_gauge_serial-38" value="BF-39"' in html
+    assert 'name="static_gauge_serial-39" value=""' in html and 'name="static_gauge_serial-40"' not in html
+
+
+def test_settings_error_keeps_added_rows(client, dirs):
+    """有错时按提交的行（含页面上添加的）原样显示，错误提示对应到行。"""
+    data = COMPANY_FORM | full_settings_params() | STATIC_SETTINGS | {
+        "static_gauge_spec-9": "0～50mm", "static_gauge_serial-9": "BF-09",
+        "static_gauge_spec-12": "0～50mm", "static_gauge_serial-12": "BF-09",  # 重复
+    }
+    r = client.post("/settings", data=data)
+    assert r.status_code == 400
+    assert 'name="static_gauge_serial-9" value="BF-09"' in r.text and 'name="static_gauge_serial-12" value="BF-09"' in r.text
+    assert "编号“BF-09”重复" in r.text and 'name="static_gauge_serial-13"' not in r.text
 
 
 def test_ticked_instrument_kept_after_settings_change(client, dirs, tmp_path):
