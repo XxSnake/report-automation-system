@@ -218,6 +218,18 @@ def test_header_rows_repeat(doc_11):
     assert [r.find(qn("w:trPr") + "/" + qn("w:tblHeader")) is not None for r in rows[:3]] == [True, True, False]
 
 
+def test_header_rows_kept_with_first_room(doc_11):
+    """表头、标准行与第一个房间排在同一页：页末放不下时整体移到下一页，表头不会单独留在上一页末尾
+    （用户 2026-12-07 反馈）。"""
+    rows = _rows(_table(doc_11, "测点编号"))
+
+    def kept(tr):
+        return all(p.find(f"{qn('w:pPr')}/{qn('w:keepNext')}") is not None for p in tr.iter(qn("w:p")))
+
+    assert kept(rows[0]) and kept(rows[1])  # 表头、标准行
+    assert all(kept(rows[i]) for i in range(2, 6))  # 房间A 的 1～4 号点与下一行在同一页
+
+
 def test_rows_follow_point_count():
     doc = _build(_project_17()).document
     rows = _rows(_table(doc, "测点编号"))
@@ -322,9 +334,20 @@ def test_cover_name_lines():
     long = "示例市示例区示例街道示例小区二期工程3#、5#楼及地下车库室内装饰装修工程（第一标段）"
     lines = report.split_cover_name(long)
     assert "".join(lines) == long and len(lines) == 3
-    assert lines[0].endswith("二期工程") and lines[1].startswith("3#、")  # 不拆开"3#"，"、"不放行首
+    assert all(line[0] not in "、，。）" for line in lines)  # 标点不放行首
+    assert all(not (a[-1:].isdigit() and b[:1] == "#") for a, b in zip(lines, lines[1:]))  # 不拆开"3#""5#"
     assert report.split_cover_name("民用建筑工程室内环境空气污染物浓度检测") == ["民用建筑工程室内环境空气污染物浓度检测"]
-    assert report.split_cover_name("示例" * 9 + "示，例") == ["示例" * 9, "示，例"]  # "，"不放行首
+    assert report.split_cover_name("示例" * 10 + "，例") == ["示例" * 9 + "示", "例，例"]  # "，"不放行首
+
+
+def test_cover_name_of_20_chars_stays_on_one_line():
+    """一行最多 20 个汉字：20 个字（含全角括号）的工程名称不换行（用户 2026-12-07 反馈），21 个字才换行。"""
+    twenty = "示例高原农产品全产业链项目一期（一标段）"
+    assert len(twenty) == 20
+    assert report.split_cover_name(twenty) == [twenty]
+    assert report.split_cover_name(twenty + "示") == [twenty, "示"]
+    # 20 个字的末尾（2800 + 20 × 280 = 8400 缇）离下划线右端还有余量，制表符不会被挤到下一行
+    assert report._COVER_LINE_END - (report._COVER_VALUE_START + 20 * 280) >= 100
 
 
 def _cover_fields(doc):
@@ -351,7 +374,7 @@ def test_cover_underlines_aligned():
     project.info.project_name = "示例" * 25  # 3 行
     fields = _cover_fields(_build(project).document)
     assert [p.text.rstrip("\t") for p in fields] == [
-        "工程名称：" + "示例" * 9 + "示", "例示例示例示例示例示例示例示例示例示例", "示例" * 6,
+        "工程名称：" + "示例" * 10, "示例" * 10, "示例" * 5,  # 一行 20 个字
         "委托单位：示例委托单位", "检测类别：民用建筑工程室内环境空气污染物浓度检测",
     ]
     for p in fields:
