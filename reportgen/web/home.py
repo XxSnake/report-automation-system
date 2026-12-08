@@ -1,6 +1,6 @@
 """首页：列出全部报告类型的项目，新建项目时先选报告类型；本机设置没填完时提示。
 
-各报告类型的页面在各自的模块里（indoor_air.py、pile_low_strain.py、pile_static_load.py），地址前缀不同；
+各报告类型的页面在各自的模块里（indoor_air.py、pile_low_strain.py、pile_static_load.py、plate_load.py），地址前缀不同；
 项目文件都在 data/ 下，靠文件里的 report_type 区分（ProjectStore）。
 """
 
@@ -22,8 +22,9 @@ from reportgen.report_types.indoor_air import report as indoor_report
 from reportgen.report_types.pile_low_strain import calc as pile_calc
 from reportgen.report_types.pile_low_strain import models as pile_models
 from reportgen.report_types.pile_static_load import models as static_models
+from reportgen.report_types.plate_load import models as plate_models
 
-from . import indoor_air, pile_low_strain, pile_static_load
+from . import indoor_air, pile_low_strain, pile_static_load, plate_load
 from .forms import fmt
 from .templating import data_dir, render, settings_of
 
@@ -84,6 +85,16 @@ def _static_row(row: ProjectRow, p: static_models.StaticLoadProject, root: Path)
     row.test_date = pile_calc.date_header_text(dates).replace(".", "-")
 
 
+def _plate_row(row: ProjectRow, p: plate_models.PlateLoadProject, root: Path) -> None:
+    row.report_no = p.output_report_no
+    row.project_name = p.info.project_name
+    try:  # 检测日期取各点仪器文件的测试日期（读不出来就不显示）
+        dates = plate_models.load_inputs(p, root).dates
+    except (OSError, ValueError):
+        dates = []
+    row.test_date = pile_calc.date_header_text(dates).replace(".", "-")
+
+
 REPORT_TYPES: tuple[ReportType, ...] = (
     ReportType(
         indoor_models.REPORT_TYPE, "室内空气检测", indoor_air.PREFIX, indoor_models.project_store, _indoor_row,
@@ -97,6 +108,11 @@ REPORT_TYPES: tuple[ReportType, ...] = (
         static_models.REPORT_TYPE, static_models.REPORT_TYPE_NAME, pile_static_load.PREFIX, static_models.project_store,
         _static_row, static_models.type_setup_problems,
         copy_hint="复制工程与单位信息、桩型、Ra、仪器，上传的文件和日期不复制",
+    ),
+    ReportType(
+        plate_models.REPORT_TYPE, plate_models.REPORT_TYPE_NAME, plate_load.PREFIX, plate_models.project_store,
+        _plate_row, plate_models.type_setup_problems,
+        copy_hint="复制工程与单位信息、fak、仪器，上传的文件和日期不复制",
     ),
 )
 REPORT_TYPES_BY_KEY = {t.key: t for t in REPORT_TYPES}
@@ -186,6 +202,8 @@ async def create_project(request: Request):
         return indoor_air.create_project(request)
     if t.key == static_models.REPORT_TYPE:
         return pile_static_load.create_project(request)
+    if t.key == plate_models.REPORT_TYPE:
+        return plate_load.create_project(request)
     return pile_low_strain.create_project(request)
 
 

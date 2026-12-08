@@ -1,6 +1,7 @@
 """设置页：公司信息、Logo（各报告类型共用）；报告编号前缀、仪器编号、默认参数按报告类型分区。
 写入本机 data/settings.json。室内空气的输入框名称与原来相同，已有的设置文件不受影响；
-低应变的输入框带 pile_ 前缀、静载带 static_ 前缀，表单中没有这些输入框时不改动该类型的设置。"""
+低应变的输入框带 pile_ 前缀、静载带 static_ 前缀、浅层平板载荷带 plate_ 前缀（仪器与静载共用），
+表单中没有这些输入框时不改动该类型的设置。"""
 
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ from reportgen.report_types.indoor_air.report import REPORT_INSTRUMENTS, report_
 from reportgen.report_types.indoor_air.standards import POLLUTANTS, Method
 from reportgen.report_types.pile_low_strain import models as pile_models
 from reportgen.report_types.pile_static_load import models as static_models
+from reportgen.report_types.plate_load import models as plate_models
 
 from .forms import FormReader
 from .indoor_air import params_values, parse_params
@@ -68,6 +70,7 @@ def settings_values(settings: Settings) -> dict[str, str]:
         "pile_instrument_model": model,
         "pile_instrument_serial": serial,
         "static_report_no_prefix": static_models.report_no_prefix(settings),
+        "plate_report_no_prefix": plate_models.report_no_prefix(settings),
     }
     for i, g in enumerate(static_models.dial_gauges(settings)):
         values |= {f"static_gauge_spec-{i}": g.spec, f"static_gauge_serial-{i}": g.serial}
@@ -204,6 +207,8 @@ async def save_settings_route(request: Request):
     if "static_report_no_prefix" in form:  # 静载分区
         static_models.set_report_no_prefix(settings, f.text("static_report_no_prefix"))
         static_models.set_instruments(settings, static_gauges, static_jacks)
+    if "plate_report_no_prefix" in form:  # 浅层平板载荷分区（仪器与静载共用，只有报告编号前缀）
+        plate_models.set_report_no_prefix(settings, f.text("plate_report_no_prefix"))
 
     root.mkdir(parents=True, exist_ok=True)
     for name, _ in LOGO_FIELDS:
