@@ -307,3 +307,5 @@ form.inline { display: inline; }
 .pdf-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 15px; }
 .pdf-loading[hidden] { display: none; }
 .pdf-error-page { padding: 16px; }
+.fill-all { margin: 4px 0 8px; }
+.fill-all small { color: var(--muted); margin-left: 6px; }

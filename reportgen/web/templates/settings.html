@@ -3,7 +3,7 @@
 {% block title %}设置{% endblock %}
 {% block content %}
 <div class="page-head"><h1>设置</h1>
-  <nav class="jump">跳到：<a href="#indoor-air">室内空气检测</a> · <a href="#pile-low-strain">基桩低应变检测</a> · <a href="#pile-static-load">基桩静载试验</a></nav>
+  <nav class="jump">跳到：<a href="#indoor-air">室内空气检测</a> · <a href="#pile-low-strain">基桩低应变检测</a> · <a href="#pile-static-load">基桩静载试验</a> · <a href="#plate-load">浅层平板载荷试验</a></nav>
 </div>
 <div class="flash flash-info">这些信息只保存在本机（<code>{{ settings_file }}</code>），不会上传。换电脑时把 data 文件夹一起拷过去即可。</div>
 {% if imported %}<div class="flash flash-ok">已导入本机设置，请核对下面的内容。如果之前已有设置，原设置已备份在 data 文件夹（settings.backup-日期.json）。</div>{% endif %}
@@ -114,7 +114,7 @@
   {%- endmacro %}
   <div class="cols-2">
     <fieldset class="card">
-      <legend>百分表 <small>录入全部，每份报告在“项目信息”页勾选。同规格的在报告中合并成一行</small></legend>
+      <legend>百分表 <small>录入全部，每份报告在“项目信息”页勾选。同规格的在报告中合并成一行。浅层平板载荷试验也用这份清单</small></legend>
       <table class="table instrument-table" data-grow-table>
         <thead><tr><th>规格</th><th>编号</th><th></th></tr></thead>
         <tbody>
@@ -127,7 +127,7 @@
       <p class="hint">报告中写作“百分表（0～50mm）：编号1、编号2……”。在一格里按回车跳到下一行。不用的行留空或删除即可，保存时忽略。</p>
     </fieldset>
     <fieldset class="card">
-      <legend>千斤顶及压力表 <small>固定配套，每套一行、一个编号；每份报告勾选</small></legend>
+      <legend>千斤顶及压力表 <small>固定配套，每套一行、一个编号；每份报告勾选。浅层平板载荷试验也用这份清单</small></legend>
       <table class="table instrument-table" data-grow-table>
         <thead><tr><th>千斤顶规格</th><th>压力表规格</th><th>编号</th><th></th></tr></thead>
         <tbody>
@@ -138,6 +138,19 @@
       <p class="row-actions"><button type="button" class="btn" data-add-row>＋ 添加一行</button>
         <span class="muted">也可从 Excel 粘贴多行</span></p>
       <p class="hint">报告中每套一行：“千斤顶（320t）及压力表（0～100MPa）：编号”。</p>
+    </fieldset>
+  </div>
+
+  <h2 class="section-title type-title" id="plate-load">浅层平板载荷试验</h2>
+  <div class="cols-2">
+    <fieldset class="card">
+      <legend>报告编号</legend>
+      {{ input("plate_report_no_prefix", "报告编号前缀", values, errors, wide=True, placeholder="如 XX-DJJC-",
+         hint="浅层平板载荷试验报告编号的固定部分（含末尾的“-”），与其他报告类型分开。录入项目时只填后面的年份和序号") }}
+    </fieldset>
+    <fieldset class="card">
+      <legend>检测仪器</legend>
+      <p class="hint">百分表、千斤顶及压力表与静载是同一批设备，用上面“基桩静载试验”中的清单，不用另外录入；每份报告在“项目信息”页勾选。</p>
     </fieldset>
   </div>
 

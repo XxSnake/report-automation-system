@@ -12,8 +12,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
-import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,15 +19,13 @@ from pathlib import Path
 import docx
 from docx.document import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.opc.constants import RELATIONSHIP_TYPE as RT
-from docx.oxml import parse_xml
-from docx.oxml.ns import nsdecls, qn
-from docx.parts.image import ImagePart
+from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 from lxml import etree
 
 from reportgen.common import docx_report as wr
-from reportgen.common.docx_report import W_P, W_R, W_TR, CoverLayout, ReportOutput, fmt_date
+from reportgen.common import first_page, rsjyc_report
+from reportgen.common.docx_report import W_P, W_R, W_TR, CoverLayout, ReportOutput, fmt_date, set_paragraph_text
 from reportgen.common.settings import Settings
 from reportgen.common.storage import DEFAULT_DATA_DIR
 from reportgen.report_types.pile_low_strain.report import STATEMENT_6  # 声明第 6 条与低应变相同（§6）
@@ -310,21 +306,6 @@ def _text_width(section) -> int:
     return section.page_width.twips - section.left_margin.twips - section.right_margin.twips
 
 
-def set_paragraph_text(p: etree._Element, s: str) -> None:
-    """整段换成新文字，沿用第一个有文字的 run 的格式。"""
-    runs = p.findall(W_R)
-    keep = next((r for r in runs if wr.text(r)), runs[0] if runs else None)
-    for r in runs:
-        if r is not keep:
-            p.remove(r)
-    if keep is None:
-        keep = etree.SubElement(p, W_R)
-    for child in list(keep):
-        if child.tag != qn("w:rPr"):
-            keep.remove(child)
-    wr.set_t(etree.SubElement(keep, qn("w:t")), s)
-
-
 def _starting(body: etree._Element, prefix: str, what: str) -> etree._Element:
     return wr.find_paragraph(body, lambda t: t.strip().startswith(prefix), what)
 
@@ -386,92 +367,18 @@ def _fix_first_page(body: etree._Element, lines: list[str]) -> None:
     wr.page_break_before(body, _starting(body, "一、工程概况", "“一、工程概况”标题"))
 
 
-# 首页表格要始终留在一页上（用户 2026-12-07，WPS 实测）：模板中“检测结论”一行的最小高度（4442 缇，约 7.8 cm）
-# 让表格正好占满首页；上面各行比模板多出几行字时（检测日期多、勾选的仪器多……），表格变高，
-# “报告日期”就被挤到下一页，留下几乎空白的一页。按各格文字估计行数，比模板多出几行，就把“检测结论”一行的
-# 最小高度减少几行的高度，再多留一点余量（WPS 的排版比估计略紧）；但不小于结论文字本身需要的高度。
-_FIRST_PAGE_LINE = 330  # 缇：首页表格五号字一行的高度（含行距），略往大估
-_FIRST_PAGE_SLACK = 400  # 缇：余量（约 0.7 cm）
-_FIRST_PAGE_CHAR = 210  # 缇：五号字（10.5 磅）一个汉字宽
-_CELL_PADDING = 220  # 缇：格子左右边距合计
-
-
-def _cell_lines(tc: etree._Element) -> int:
-    """格子里文字大约占几行：每段按格宽折行。"""
-    width_el = tc.find(qn("w:tcPr") + "/" + qn("w:tcW"))
-    width = int(width_el.get(qn("w:w"))) if width_el is not None and width_el.get(qn("w:w")) else 2000
-    per_line = max(1.0, (width - _CELL_PADDING) / _FIRST_PAGE_CHAR)
-    total = 0
-    for p in tc.iter(W_P):
-        segments, current = [], ""
-        for el in p.iter(qn("w:t"), qn("w:br")):  # 手动换行分开算
-            if el.tag == qn("w:br"):
-                segments.append(current)
-                current = ""
-            else:
-                current += el.text or ""
-        segments.append(current)
-        total += sum(max(1, math.ceil(wr.em_width(s.strip()) / per_line)) for s in segments)
-    return total
+# 首页表格要始终留在一页上（用户 2026-12-07，WPS 实测）：做法见 `reportgen.common.first_page`（与浅层平板载荷共用）
+_FIRST_PAGE_LINE = first_page.LINE
+_FIRST_PAGE_SLACK = first_page.SLACK
+_cell_lines = first_page.cell_lines
 
 
 def _first_page_row_lines(body: etree._Element) -> list[int]:
-    table = wr.table_starting_with(body, "委托单位")
-    return [max(_cell_lines(tc) for tc in wr.cells(tr)) for tr in table.findall(W_TR)]
-
-
-def _wrap_dates(tc: etree._Element) -> None:
-    """检测日期不连续时（“2023.09.01、2023.09.08、……”）按格宽自己分行：每行放得下几个就放几个，
-    行末是“、”，下一行从日期开始；左对齐。原来交给 WPS/LibreOffice 折行，两端对齐时“、”被拉开，
-    或者“、”落到下一行行首（用户 2026-12-07）。"""
-    paragraphs = list(tc.iter(W_P))
-    if len(paragraphs) != 1:
-        return
-    p = paragraphs[0]
-    Paragraph(p, None).paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
-    items = [s for s in wr.text(p).strip().split("、") if s]
-    width_el = tc.find(qn("w:tcPr") + "/" + qn("w:tcW"))
-    width = int(width_el.get(qn("w:w"))) if width_el is not None and width_el.get(qn("w:w")) else 2000
-    capacity = (width - _CELL_PADDING) / _FIRST_PAGE_CHAR
-    lines, line = [], ""
-    for k, item in enumerate(items):
-        piece = item + ("、" if k < len(items) - 1 else "")
-        if line and wr.em_width(line + piece) > capacity:
-            lines.append(line)
-            line = ""
-        line += piece
-    lines.append(line)
-    if len(lines) == 1:
-        return
-    runs = list(p.iter(W_R))
-    rpr = runs[0].find(qn("w:rPr")) if runs else None
-    for r in runs:
-        r.getparent().remove(r)
-    for k, s in enumerate(lines):
-        run = etree.SubElement(p, W_R)
-        if rpr is not None:
-            run.append(copy.deepcopy(rpr))
-        if k:
-            etree.SubElement(run, qn("w:br"))
-        wr.set_t(etree.SubElement(run, qn("w:t")), s)
+    return first_page.row_lines(wr.table_starting_with(body, "委托单位"))
 
 
 def _fit_first_page(body: etree._Element, template_lines: list[int]) -> None:
-    table = wr.table_starting_with(body, "委托单位")
-    rows = table.findall(W_TR)
-    k = next(i for i, tr in enumerate(rows) if wr.text(tr).strip() == "检测结论")
-    for tr in rows[:k]:
-        tcs = wr.cells(tr)
-        if wr.text(tcs[0]).replace(" ", "").strip() == "检测日期":
-            _wrap_dates(tcs[1])
-    now = _first_page_row_lines(body)
-    extra = sum(max(0, a - b) for a, b in zip(now[:k], template_lines[:k]))
-    height = rows[k + 1].find(qn("w:trPr") + "/" + qn("w:trHeight"))
-    if height is None:
-        return
-    needed = _cell_lines(wr.cells(rows[k + 1])[0]) * _FIRST_PAGE_LINE + 300
-    old = int(height.get(qn("w:val")))
-    height.set(qn("w:val"), str(max(needed, old - extra * _FIRST_PAGE_LINE - _FIRST_PAGE_SLACK)))
+    first_page.fit_first_page(wr.table_starting_with(body, "委托单位"), template_lines, "检测结论")
 
 
 # ---------------------------------------------------------------- 正文固定修正（§6）
@@ -564,91 +471,18 @@ def _fill_result_table(body: etree._Element, results: list[calc.PileResult]) -> 
 # ---------------------------------------------------------------- 附件
 
 
-_W14 = "http://schemas.microsoft.com/office/word/2010/wordml"
-_THEME_FONT_ATTRS = [qn(f"w:{a}") for a in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme")]
 _LENGTH = re.compile(r"(桩长[:：]\s*\d+(?:\.\d+)?)(?![\d.]|\s*(?:m|米))")
 _DIAMETER = re.compile(r"(桩径[:：]\s*\d+(?:\.\d+)?)(?![\d.]|\s*(?:mm|毫米))")
-_PROJECT = re.compile(r"(工程名称[:：]).*$")
 
 
 def _fill_appendix(doc: Document, piles: list[PileTest], project_name: str) -> None:
     """附件：每根桩复制仪器文件中的汇总表（含上方的标题、工程名称、桩号、桩长桩径）和曲线表（原始 EMF），
     替换模板中作版式参考的 4 根桩；不放详测表（§5）。标题统一为“单桩竖向抗压静载试验汇总表”，
-    工程名称用项目信息中的写法，桩长、桩径补单位。每根桩的汇总表、曲线表各从新的一页开始。"""
+    工程名称用项目信息中的写法，桩长、桩径补单位。复制的做法与浅层平板载荷共用（`common/rsjyc_report.py`）。"""
     body = doc.element.body
     catalog = _starting(body, "2．桩的Q-s", "附件目录第 2 条")
-    # 删掉附件目录后面（模板中的 4 根桩）直到文末分节属性之前的全部内容
-    removed_rids: set[str] = set()
-    el = catalog.getnext()
-    while el is not None and el.tag != qn("w:sectPr"):
-        nxt = el.getnext()
-        removed_rids |= {b.get(qn("r:embed")) for b in el.iter(qn("a:blip"))}
-        body.remove(el)
-        el = nxt
-    used = {b.get(qn("r:embed")) for b in body.iter(qn("a:blip"))}
-    for rid in removed_rids - used:
-        doc.part.drop_rel(rid)
-
-    end = body.find(qn("w:sectPr"))
-    images: dict[str, str] = {}
-    doc_pr_ids = [int(x.get("id")) for x in body.iter(qn("wp:docPr")) if (x.get("id") or "").isdigit()]
-    next_id = [max(doc_pr_ids, default=0) + 1]
-    for pile in piles:
-        elements = [copy.deepcopy(p) for p in pile.summary_heading]
-        elements.append(copy.deepcopy(pile.summary_table))
-        elements.append(_tiny_paragraph())  # 两个表格之间要有段落（曲线表第一段自带段前分页）
-        curve = copy.deepcopy(pile.curve_table)
-        elements.append(curve)
-        title = elements[0]
-        set_paragraph_text(title, APPENDIX_TITLE)
-        Paragraph(title, None).paragraph_format.page_break_before = True
-        first_curve_p = next(curve.iter(W_P))
-        Paragraph(first_curve_p, None).paragraph_format.page_break_before = True
-        for el in elements:
-            _adopt(doc, pile, el, images, next_id)
-            for p in el.iter(W_P):
-                wr.sub(p, _PROJECT, lambda m: m.group(1) + project_name)
-                wr.sub(p, _LENGTH, lambda m: m.group(1) + "m")
-                wr.sub(p, _DIAMETER, lambda m: m.group(1) + "mm")
-            end.addprevious(el)
-    end.addprevious(_tiny_paragraph())  # 文末段落尽量小，避免最后一张曲线表后多出一页空白
-
-
-def _tiny_paragraph() -> etree._Element:
-    return parse_xml(
-        f'<w:p {nsdecls("w")}><w:pPr><w:snapToGrid w:val="0"/>'
-        '<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>'
-        '<w:rPr><w:sz w:val="2"/></w:rPr></w:pPr></w:p>'
-    )
-
-
-def _adopt(doc: Document, pile: PileTest, el: etree._Element, images: dict, next_id: list[int]) -> None:
-    """复制来的内容放进报告前的处理：不用原文件的样式和主题字体（报告里没有，套用报告正文的宋体、
-    Times New Roman），图片换成报告中的关系编号（相同的图片只存一份），图片编号不重复。"""
-    for tag in ("w:tblStyle", "w:pStyle", "w:rStyle"):
-        for style in list(el.iter(qn(tag))):
-            style.getparent().remove(style)
-    for fonts in el.iter(qn("w:rFonts")):
-        for attr in _THEME_FONT_ATTRS:
-            fonts.attrib.pop(attr, None)
-    for node in el.iter():
-        for attr in (f"{{{_W14}}}paraId", f"{{{_W14}}}textId"):
-            node.attrib.pop(attr, None)
-    for doc_pr in el.iter(qn("wp:docPr"), qn("pic:cNvPr")):
-        doc_pr.set("id", str(next_id[0]))
-        if doc_pr.tag == qn("pic:cNvPr"):
-            next_id[0] += 1
-    for blip in el.iter(qn("a:blip")):
-        blip.set(qn("r:embed"), _copy_image(doc, pile, blip.get(qn("r:embed")), images))
-
-
-def _copy_image(doc: Document, pile: PileTest, rid: str, images: dict) -> str:
-    """把仪器文件中的图片原样（EMF）放进报告，返回报告中的关系编号。"""
-    src = pile.document.part.related_parts[rid]
-    digest = hashlib.sha1(src.blob).hexdigest()
-    if digest not in images:
-        ext = src.partname.ext or "bin"
-        partname = doc.part.package.next_partname(f"/word/media/image%d.{ext}")
-        images[digest] = doc.part.relate_to(ImagePart(partname, src.content_type, src.blob), RT.IMAGE)
-    return images[digest]
-
+    rsjyc_report.clear_after(doc, catalog)
+    rsjyc_report.append_tests(doc, piles, APPENDIX_TITLE, project_name, [
+        (_LENGTH, lambda m: m.group(1) + "m"),
+        (_DIAMETER, lambda m: m.group(1) + "mm"),
+    ])

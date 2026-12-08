@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}导入数据{% endblock %}
+{% block content %}
+{% if upload_errors %}
+<div class="flash flash-error">{% for m in upload_errors %}<div>{{ m }}</div>{% endfor %}</div>
+{% endif %}
+
+<form method="post" action="{{ base }}/upload" enctype="multipart/form-data" class="card upload-card">
+  <h2>上传仪器软件导出的文件 <small>每个试验点一个 .docx，可以一次选多个，也可以分几次追加</small></h2>
+  <input type="file" name="files" multiple accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+  <div class="save-bar">
+    <button type="submit" class="btn btn-primary">上传并读取</button>
+    <span class="muted">文件只当数据读取，不执行宏；单个文件不超过 {{ max_mb }} MB。试验点按测试日期排序，同一天的按上传顺序。原文件保存在本机 data 文件夹，用于重新生成报告。</span>
+  </div>
+</form>
+
+{% if problems %}
+<section class="card card-error">
+  <h2>需要处理（{{ problems | length }} 项）</h2>
+  <ul class="problems">{% for m in problems %}<li>{{ m }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% if warnings %}
+<section class="card card-warn">
+  <h2>请核对（{{ warnings | length }} 项）<small>不影响导出；荷载、沉降以文件为准</small></h2>
+  <ul class="problems">{% for m in warnings %}<li>{{ m }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% if form_errors %}<div class="flash flash-error">有输入格式不对，请按红色提示修改后再保存。</div>{% endif %}
+
+<section class="card">
+  <h2>各试验点数据 {% if rows %}<small>{{ rows | length }} 个点；fak 默认取“项目信息”中的值{% if project.fak is none %}（还没有填写）{% endif %}，个别点不同时在这里改</small>{% endif %}</h2>
+  {% if rows %}
+  <form method="post" action="{{ base }}/points" data-track autocomplete="off">
+  <p class="fill-all">fak 全部设为
+    <input type="text" class="fill-value fill-all-value" data-num data-positive inputmode="decimal" size="6"
+      value="{{ num(project.fak) if project.fak is not none else '' }}"> kPa
+    <button type="button" class="btn btn-small" data-fill-all="fak-" data-label="fak 全部设为"
+      data-default="{{ num(project.fak) if project.fak is not none else '' }}">全部设置</button>
+    <small>把各点的 fak 都改成这个值，保存后生效</small></p>
+  <div class="table-scroll">
+  <table class="table result piles">
+    <thead><tr>
+      <th>点号</th><th>测试日期</th><th>压板面积(㎡)</th><th>分级荷载(kPa)</th><th>最大荷载(kPa)</th><th>最大沉降量(mm)</th>
+      <th>fak(kPa)</th><th>是否破坏</th><th>极限荷载(kPa)</th><th>相应沉降量(mm)</th><th>特征值(kPa)</th><th>文件</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+      {% set i = loop.index0 %}
+      {# 格式有错退回本页时，显示刚才填的内容（form_values），否则显示已保存的 #}
+      {% set failed = (form_values.get('failed-' ~ i) == '1') if form_values else r.setting.failed %}
+      {% set fak_value = form_values.get('fak-' ~ i, '') if form_values else (num(r.fak) if r.fak is not none else '') %}
+      {% set ult_value = form_values.get('ultimate-' ~ i, '') if form_values else (num(r.setting.ultimate) if r.setting.ultimate is not none else '') %}
+      {% set set_value = form_values.get('settlement-' ~ i, '') if form_values else (num(r.setting.settlement) if r.setting.settlement is not none else '') %}
+      <tr class="{% if failed %}severe{% elif r.possible_failure %}mismatch{% endif %}">
+        <td><input type="hidden" name="point_no-{{ i }}" value="{{ r.test.point_no }}">{{ r.test.point_no }}</td>
+        <td>{{ r.test.test_date_text }}</td><td>{{ num(r.test.area) }}</td>
+        <td>{{ num(r.test.step_load) }}</td><td>{{ num(r.test.max_load) }}</td><td>{{ num(r.test.max_settlement) }}</td>
+        <td class="{% if form_errors.get('fak-' ~ i) %}has-error{% endif %}">
+          <input name="fak-{{ i }}" value="{{ fak_value }}" data-num data-positive inputmode="decimal" size="6"
+            {% if r.setting.fak is not none %}class="differs" title="与项目信息中的值不同"{% endif %}>
+          <div class="msg">{{ form_errors.get('fak-' ~ i, '') }}</div>
+        </td>
+        <td class="left">
+          <label class="inline"><input type="checkbox" name="failed-{{ i }}" value="1" {% if failed %}checked{% endif %}> 破坏</label>
+          {% for reason in r.possible_failure %}<div class="warn small">可能破坏：{{ reason }}</div>{% endfor %}
+        </td>
+        {% if failed %}
+        <td class="{% if form_errors.get('ultimate-' ~ i) %}has-error{% endif %}">
+          <input name="ultimate-{{ i }}" value="{{ ult_value }}" data-num data-positive inputmode="decimal" size="6"
+            placeholder="{{ num(r.result.ultimate) if r.result else '' }}">
+          <div class="msg">{{ form_errors.get('ultimate-' ~ i, '') }}</div>
+        </td>
+        <td class="{% if form_errors.get('settlement-' ~ i) %}has-error{% endif %}">
+          <input name="settlement-{{ i }}" value="{{ set_value }}" data-num inputmode="decimal" size="6"
+            placeholder="{{ num(r.result.settlement) if r.result else '' }}">
+          <div class="msg">{{ form_errors.get('settlement-' ~ i, '') }}</div>
+        </td>
+        {% else %}
+        <td>{{ r.result.ultimate_text if r.result else "" }}</td><td>{{ num(r.result.settlement) if r.result else "" }}</td>
+        {% endif %}
+        <td>{{ r.result.characteristic_text if r.result else "" }}</td>
+        <td class="left nowrap"><a href="{{ base }}/files/{{ r.file.stored }}">{{ r.file.filename }}</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="hint">“破坏”默认不勾选：系统按终止加载条件（本级沉降大于前级 5 倍、累计沉降达到压板边宽的 6% 或 150mm、没有加载到 2fak）
+    提示“可能破坏”，由检测人员确认。勾选并保存后，极限荷载默认取破坏的前一级荷载、相应沉降量取前一级的累计沉降（灰色数字），
+    可以手动填写；特征值取极限荷载的一半。未破坏的点极限值写“≥最大荷载”、特征值写“≥fak”。</p>
+  <div class="save-bar">
+    <button type="submit" class="btn btn-primary">保存</button>
+    <span class="dirty-note" hidden>有未保存的修改</span>
+    <span class="invalid-note" hidden></span>
+  </div>
+  </form>
+
+  <h3 class="sub-title">删除文件 <small>传错了可以删除后重新上传；同一点号已填的 fak、破坏等设置保留</small></h3>
+  <ul class="file-list">
+  {% for r in rows %}
+    <li>{{ r.test.point_no }}：{{ r.file.filename }} <span class="muted">（{{ r.file.uploaded_at.replace("T", " ") }}）</span>
+      <form method="post" action="{{ base }}/files/{{ r.file.stored }}/delete" class="inline" data-confirm="删除 {{ r.test.point_no }} 的文件“{{ r.file.filename }}”吗？">
+        <button type="submit" class="btn btn-small">删除</button></form></li>
+  {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">上传后在这里显示读出的每个试验点。</p>
+  {% endif %}
+  {% set unread = project.files | length - rows | length %}
+  {% if unread > 0 %}
+  <h3 class="sub-title">读不出来的文件 <small>见上面“需要处理”的说明，删除后重新上传</small></h3>
+  <ul class="file-list">
+  {% set shown = rows | map(attribute="file.stored") | list %}
+  {% for f in project.files if f.stored not in shown %}
+    <li>{{ f.filename }}
+      <form method="post" action="{{ base }}/files/{{ f.stored }}/delete" class="inline" data-confirm="删除文件“{{ f.filename }}”吗？">
+        <button type="submit" class="btn btn-small">删除</button></form></li>
+  {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endblock %}

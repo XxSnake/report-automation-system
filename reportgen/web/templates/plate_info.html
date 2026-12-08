@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "_macros.html" import input, save_bar %}
+{% block title %}项目信息{% endblock %}
+{% block content %}
+{% if errors %}<div class="flash flash-error">有输入格式不对，请按红色提示修改后再保存。</div>{% endif %}
+<form method="post" data-track autocomplete="off">
+  <div class="cols-2">
+    <fieldset class="card">
+      <legend>报告与工程</legend>
+      {% set no_hint = "只填前缀后面的年份和序号，如 2026-001" if report_no_prefix else "可在“设置”页填写固定前缀，以后只录入年份和序号" %}
+      {{ input("report_no", "报告编号", values, errors, prefix=report_no_prefix, placeholder="2026-001" if report_no_prefix else "", hint=no_hint) }}
+      {{ input("project_name", "工程名称", values, errors, wide=True, hint="封面、首页、工程概况和附件页都用这里的写法") }}
+      {{ input("project_address", "工程地址", values, errors, wide=True) }}
+      {{ input("client", "委托单位", values, errors, wide=True) }}
+      {{ input("client_phone", "委托单位联系人及电话", values, errors, wide=True, hint="如“联系人 电话”，可以不填，报告中填“/”") }}
+    </fieldset>
+
+    <fieldset class="card">
+      <legend>参建单位 <small>未填写的在报告中填“/”</small></legend>
+      {% for attr, role in participant_roles %}
+        {{ input("participant_" ~ attr, role, values, errors, wide=True) }}
+      {% endfor %}
+    </fieldset>
+
+    <fieldset class="card">
+      <legend>检测</legend>
+      {{ input("inspectors", "检测人员", values, errors, wide=True, hint="多人用顿号“、”或空格分开") }}
+      <div class="field wide">
+        <span class="label">检测日期</span>
+        <span class="control readonly">{{ test_dates or "（上传仪器文件后自动取各点的测试日期）" }}</span>
+        <span class="hint">不用填写：取上传文件中各点的测试日期。</span>
+      </div>
+      {{ input("report_date", "报告日期", values, errors, type="date") }}
+    </fieldset>
+
+    <fieldset class="card">
+      <legend>设计参数 <small>压板面积、分级荷载取自仪器文件</small></legend>
+      {{ input("fak", "设计地基承载力特征值 fak", values, errors, num=True, positive=True, unit="kPa", required=True,
+         hint="全部试验点用这个值；个别点不同时在“导入数据”页逐点修改。设计地基极限荷载 = 2fak") }}
+    </fieldset>
+  </div>
+  <fieldset class="card">
+    <legend>检测仪器 <small>勾选本次使用的；报告与静载共用“设置”中的清单；同规格的百分表合并为一行，千斤顶及压力表每套一行</small></legend>
+    {% if not gauge_options and not jack_options %}
+    <p class="warn">“设置”页还没有录入百分表和千斤顶及压力表（与静载共用），请先到 <a href="/settings#pile-static-load">设置 · 基桩静载试验</a> 录入。</p>
+    {% endif %}
+    <div class="field wide">
+      <span class="label">百分表<em class="req">*</em></span>
+      <div class="check-groups" data-check-count-root>
+      {% for spec, items in gauge_groups %}
+        <div class="check-group" data-check-group>
+          <div class="check-group-head">
+            <strong>{{ spec or "未填规格" }}</strong> <span class="muted">共 {{ items|length }} 块</span>
+            <button type="button" class="btn btn-small" data-check-all="1">全选</button>
+            <button type="button" class="btn btn-small" data-check-all="0">全不选</button>
+          </div>
+          <div class="check-list check-grid">
+          {% for g in items %}
+            <label class="inline"><input type="checkbox" name="gauge" value="{{ option_value(g) }}" {% if option_value(g) in checked %}checked{% endif %}>
+              {{ g.serial }}{% if g not in settings_gauges %} <span class="muted">设置中已没有</span>{% endif %}</label>
+          {% endfor %}
+          </div>
+        </div>
+      {% endfor %}
+      {% if gauge_options %}<p class="hint">已勾选 <strong data-check-count>0</strong> 块</p>{% endif %}
+      </div>
+    </div>
+    <div class="field wide">
+      <span class="label">千斤顶及压力表<em class="req">*</em></span>
+      <div class="check-list">
+      {% for j in jack_options %}
+        <label class="inline"><input type="checkbox" name="jack" value="{{ option_value(j) }}" {% if option_value(j) in checked %}checked{% endif %}>
+          {{ j.serial }}（千斤顶{% if j.jack_spec %} {{ j.jack_spec }}{% endif %}，压力表{% if j.gauge_spec %} {{ j.gauge_spec }}{% endif %}）{% if j not in settings_jacks %} <span class="muted">设置中已没有</span>{% endif %}</label>
+      {% endfor %}
+      </div>
+    </div>
+  </fieldset>
+
+  {% call save_bar() %}{% endcall %}
+</form>
+{% endblock %}
+{% block scripts %}<script>initCheckGroups();</script>{% endblock %}

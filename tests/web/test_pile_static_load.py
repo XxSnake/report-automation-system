@@ -303,3 +303,13 @@ def test_ticked_instrument_kept_after_settings_change(client, dirs, tmp_path):
     # 取消勾选后，设置中已没有的就不再显示
     client.post(f"/pile-static-load/{project_id}/info", data=INFO_FORM | {"gauge": [GAUGE_1], "jack": [JACK_1]})
     assert "BF-03" not in client.get(f"/pile-static-load/{project_id}/info").text
+
+
+def test_fill_all_ra_button(client, dirs):
+    """导入数据页有“Ra 全部设为 [框] 全部设置”（用户 2026-12-07）：框里预填项目的 Ra，按钮作用于名为 ra-<序号> 的输入框。"""
+    project_id = new_project(client)
+    upload(client, project_id)
+    client.post(f"/pile-static-load/{project_id}/info", data=INFO_FORM)
+    html = client.get(f"/pile-static-load/{project_id}/data").text
+    assert 'data-fill-all="ra-"' in html and 'data-default="2500"' in html
+    assert 'class="fill-value fill-all-value"' in html and 'value="2500"> kN' in html
