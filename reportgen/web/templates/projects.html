@@ -6,7 +6,7 @@
   <form method="post" action="/new" class="new-project">
     <label>报告类型
       <select name="report_type" required>
-        {% for t in report_types %}<option value="{{ t.key }}">{{ t.name }}</option>{% endfor %}
+        {% for t in report_types %}<option value="{{ t.key }}"{% if t.key == selected %} selected{% endif %}>{{ t.name }}</option>{% endfor %}
       </select>
     </label>
     <button class="btn btn-primary" type="submit">＋ 新建项目</button>
@@ -25,16 +25,27 @@
 <p class="muted setup-later">{{ name }}的设置还空着（{{ missing | join("、") }}），开始做这类报告前请到 <a href="/settings">设置</a> 页填写。</p>
 {% endfor %}
 
+{% set show_type = selected == "all" %}
+{% if total %}
+<nav class="type-tabs" aria-label="按报告类型查看">
+  <a class="type-tab{% if show_type %} current{% endif %}" href="/?type=all">全部 <span class="count">{{ total }}</span></a>
+  {% for t in report_types %}
+  <a class="type-tab{% if t.key == selected %} current{% endif %}{% if not counts[t.key] %} none{% endif %}"
+    href="/?type={{ t.key }}">{{ t.name }} <span class="count">{{ counts[t.key] }}</span></a>
+  {% endfor %}
+</nav>
+{% endif %}
+
 {% if rows %}
 <table class="table projects">
   <thead>
-    <tr><th>报告编号</th><th>工程名称</th><th>报告类型</th><th>检测日期</th><th>数据</th><th>最后修改</th><th class="actions">操作</th></tr>
+    <tr><th>报告编号</th><th>工程名称</th>{% if show_type %}<th>报告类型</th>{% endif %}<th>检测日期</th><th>数据</th><th>最后修改</th><th class="actions">操作</th></tr>
   </thead>
   <tbody>
   {% for row in rows %}
     <tr>
       {% if row.error %}
-      <td colspan="6" class="muted">无法读取：{{ row.error }}（{{ row.report_type }}，文件 data/{{ row.id }}.json）</td>
+      <td colspan="{{ 6 if show_type else 5 }}" class="muted">无法读取：{{ row.error }}（{{ row.report_type }}，文件 data/{{ row.id }}.json）</td>
       <td class="actions">
         <form method="post" action="{{ row.prefix }}/{{ row.id }}/delete" data-confirm="确定删除这个无法读取的项目文件吗？删除后不能恢复。">
           <button class="btn btn-small btn-danger" type="submit">删除</button>
@@ -43,7 +54,7 @@
       {% else %}
       <td><a href="{{ row.prefix }}/{{ row.id }}/info">{{ row.report_no or "（未填写）" }}</a></td>
       <td><a href="{{ row.prefix }}/{{ row.id }}/info">{{ row.project_name or "未命名项目" }}</a></td>
-      <td class="nowrap">{{ row.report_type }}</td>
+      {% if show_type %}<td class="nowrap">{{ row.report_type }}</td>{% endif %}
       <td>{{ row.test_date or "—" }}</td>
       <td>{% if row.simulated %}<span class="tag tag-sim">模拟项目</span>{% else %}<span class="tag">实际检测</span>{% endif %}</td>
       <td class="muted">{{ row.modified }}</td>
@@ -62,6 +73,11 @@
   {% endfor %}
   </tbody>
 </table>
+{% elif total %}
+<div class="empty">
+  <p>还没有{{ selected_name }}项目。</p>
+  <p class="muted">右上角的报告类型已选好“{{ selected_name }}”，点击“新建项目”开始录入。</p>
+</div>
 {% else %}
 <div class="empty">
   <p>还没有项目。在右上角选择报告类型，点击“新建项目”开始录入。</p>
