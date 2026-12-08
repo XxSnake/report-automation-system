@@ -69,6 +69,8 @@ def test_signature_has_no_indent(built):
     sign = wr.find_paragraph(doc.element.body, lambda t: t.startswith("签字："), "签字行")
     assert sign.find(qn("w:pPr") + "/" + qn("w:ind")) is None
     assert [t.get(qn("w:pos")) for t in sign.iter(qn("w:tab")) if t.get(qn("w:pos"))][0] == "1238"
+    # 签字行上面空一行（用户 2026-12-08），结论一行的最小高度相应减小，首页不超页
+    assert sign.find(qn("w:pPr") + "/" + qn("w:spacing")).get(qn("w:before")) == "480"
 
 
 def test_page_count_and_sections(built):
