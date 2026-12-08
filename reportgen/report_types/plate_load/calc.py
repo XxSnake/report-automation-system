@@ -7,7 +7,7 @@
 - 设计地基极限荷载 = 2fak（GB 50007-2011 第 C.0.4 条：最大加载量不应小于设计要求的两倍）；
 - 未破坏：极限值写“≥最大荷载”，特征值写“≥fak”，相应沉降量 = 最大沉降量（原报告写法）；
 - 破坏：极限荷载取破坏的前一级荷载（GB 50007-2011 第 C.0.7 条），可手动填写；特征值取极限荷载的一半
-  （第 C.0.8 条第 2 款），写法待确认（plate-load.md §7）；
+  （第 C.0.8 条第 2 款，用户 2026-12-08 确认）；
 - 表1“最大加载值(kN)”= 最大荷载(kPa) × 压板面积(㎡)，不修约，去掉末尾多余的 0（用户 2026-12-08）；
 - 七节“第N级”：N = 最大荷载 ÷ 分级荷载（第一级是两级一起加的，用户 2026-12-08）。
 """
@@ -95,7 +95,8 @@ class PointResult:
 
     @property
     def characteristic(self) -> Decimal:
-        """地基承载力特征值：未破坏为 fak（写作“≥”），破坏为极限荷载的一半（GB 50007-2011 第 C.0.8 条第 2 款）。"""
+        """地基承载力特征值：未破坏为 fak（写作“≥”）；破坏为极限荷载（破坏前一级荷载）的一半
+        （用户 2026-12-08 确认；GB 50007-2011 第 C.0.8 条第 2 款）。"""
         return self.ultimate / 2 if self.failed else self.fak
 
     @property
@@ -273,13 +274,14 @@ def _conclusion_result(groups: list[FakGroup], total: int) -> str:
 
 
 def process_sentence(r: PointResult, last: bool) -> str:
-    """七、检测过程逐点一段（原报告写法）；最后一段句号，其余分号。破坏点的写法待确认（plate-load.md §7）。"""
+    """七、检测过程逐点一段，按原报告写法（用户 2026-12-08）；最后一段句号，其余分号。
+    破坏点没有加载到设计要求、沉降也没有稳定，去掉“已加载至设计要求最大试验荷载，且承压板沉降量达到相对稳定标准，”一句，其余相同。"""
     end = "。" if last else "；"
     head = (f"{r.point_no}试验点：设计地基极限荷载为{plain(r.design_ultimate)}kPa；当加压至第{plain(r.level)}级"
             f"{num(r.max_load)}kPa荷载时，累计沉降量为{num(r.max_settlement)}mm，")
     if not r.failed:
         return head + f"已加载至设计要求最大试验荷载，且承压板沉降量达到相对稳定标准，达到规范终止试验条件终止试验{end}"
-    return head + f"达到规范终止试验条件终止试验，地基承载力极限值取{num(r.ultimate)}kPa{end}"
+    return head + f"达到规范终止试验条件终止试验{end}"
 
 
 def paragraphs(
