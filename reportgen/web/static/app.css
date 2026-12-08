@@ -149,6 +149,20 @@ label.inline { display: inline-flex; gap: 4px; align-items: center; }
 .table { width: 100%; border-collapse: collapse; background: #fff; }
 .table th, .table td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: middle; }
 .table th { background: #f0f2f5; font-weight: bold; white-space: nowrap; }
+/* 项目列表按报告类型分标签 */
+.type-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.type-tab {
+  display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; margin-bottom: -1px;
+  text-decoration: none; color: var(--text); border-bottom: 3px solid transparent;
+}
+.type-tab:hover { background: #f0f3f8; }
+.type-tab.current { border-bottom-color: var(--primary); color: var(--primary); font-weight: bold; }
+.type-tab.none { color: var(--muted); }
+.type-tab .count {
+  background: #e3e7ee; color: var(--muted); border-radius: 9px; padding: 0 7px;
+  font-size: 12px; font-weight: normal; line-height: 18px;
+}
+.type-tab.current .count { background: var(--primary); color: #fff; }
 .table.projects { border: 1px solid var(--line); }
 .table.projects td.actions, .table.projects th.actions { text-align: right; white-space: nowrap; }
 .table.projects td.actions form { display: inline; }

@@ -1,4 +1,4 @@
-"""首页：列出全部报告类型的项目，新建项目时先选报告类型；本机设置没填完时提示。
+"""首页：列出全部报告类型的项目（按报告类型分标签），新建项目时先选报告类型；本机设置没填完时提示。
 
 各报告类型的页面在各自的模块里（indoor_air.py、pile_low_strain.py、pile_static_load.py、plate_load.py），地址前缀不同；
 项目文件都在 data/ 下，靠文件里的 report_type 区分（ProjectStore）。
@@ -36,6 +36,7 @@ class ProjectRow:
     id: str
     report_type: str  # 报告类型名称
     prefix: str  # 页面地址前缀
+    type_key: str = ""  # 报告类型（项目文件中的 report_type）
     report_no: str = ""
     project_name: str = ""
     test_date: str = ""
@@ -161,19 +162,37 @@ def setup_status(settings: Settings, root: Path, project_counts: dict[str, int])
 
 # ---------------------------------------------------------------- 项目列表
 
+# 项目列表按报告类型分标签：/?type=<报告类型> 只列这一类，/?type=all 列全部。
+# 选过的标签记在 cookie 里，从别的页面回到项目列表（或删除项目后）仍显示同一类。
+ALL_TYPES = "all"
+TYPE_COOKIE = "project_list_type"
+TYPE_COOKIE_MAX_AGE = 365 * 24 * 3600
+
+
+def selected_type(request: Request) -> tuple[str, bool]:
+    """当前标签（报告类型 key 或 ALL_TYPES），以及是否由地址参数指定（指定时要记到 cookie 里）。"""
+    param = request.query_params.get("type")
+    if param is not None:
+        return (param if param in REPORT_TYPES_BY_KEY else ALL_TYPES), True
+    remembered = request.cookies.get(TYPE_COOKIE, "")
+    return (remembered if remembered in REPORT_TYPES_BY_KEY else ALL_TYPES), False
+
 
 @router.get("/")
 def project_list(request: Request):
     root = data_dir(request)
+    selected, from_param = selected_type(request)
     rows: list[tuple[float, ProjectRow]] = []
     counts: dict[str, int] = {}
     for t in REPORT_TYPES:
         s = t.store(root)
         ids = s.list_ids()
         counts[t.key] = len(ids)
+        if selected not in (ALL_TYPES, t.key):
+            continue  # 其他标签的项目只计数，不读取
         for project_id in ids:
             mtime = s.path_for(project_id).stat().st_mtime
-            row = ProjectRow(project_id, t.name, t.prefix, copy_hint=t.copy_hint,
+            row = ProjectRow(project_id, t.name, t.prefix, type_key=t.key, copy_hint=t.copy_hint,
                              modified=datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M"))
             try:
                 t.fill_row(row, s.load(project_id), root)
@@ -181,14 +200,21 @@ def project_list(request: Request):
                 row.error = str(e)
             rows.append((mtime, row))
     rows.sort(key=lambda item: item[0], reverse=True)  # 最近修改的在前
-    return render(
+    response = render(
         request,
         "projects.html",
         rows=[row for _, row in rows],
         report_types=REPORT_TYPES,
+        selected=selected,
+        selected_name=REPORT_TYPES_BY_KEY[selected].name if selected in REPORT_TYPES_BY_KEY else "",
+        counts=counts,
+        total=sum(counts.values()),
         deleted=request.query_params.get("deleted"),
         setup=setup_status(settings_of(request), root, counts),
     )
+    if from_param:
+        response.set_cookie(TYPE_COOKIE, selected, max_age=TYPE_COOKIE_MAX_AGE, httponly=True, samesite="lax")
+    return response
 
 
 @router.post("/new")
