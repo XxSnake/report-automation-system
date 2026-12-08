@@ -185,6 +185,21 @@ def check_no_placeholders(doc: Document) -> None:
             raise RuntimeError(f"报告中残留占位符 {leftover.group(0)}（{part.partname}）")
 
 
+def set_paragraph_text(p: etree._Element, s: str) -> None:
+    """整段换成新文字，沿用第一个有文字的 run 的格式。"""
+    runs = p.findall(W_R)
+    keep = next((r for r in runs if text(r)), runs[0] if runs else None)
+    for r in runs:
+        if r is not keep:
+            p.remove(r)
+    if keep is None:
+        keep = etree.SubElement(p, W_R)
+    for child in list(keep):
+        if child.tag != qn("w:rPr"):
+            keep.remove(child)
+    set_t(etree.SubElement(keep, qn("w:t")), s)
+
+
 def find_paragraph(body: etree._Element, predicate: Callable[[str], bool], what: str) -> etree._Element:
     for p in body.iter(W_P):
         if predicate(text(p)):
