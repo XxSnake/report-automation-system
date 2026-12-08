@@ -63,6 +63,14 @@ def test_tables(built):
     assert len(result) == 6
 
 
+def test_signature_has_no_indent(built):
+    """签字行没有首行缩进：原段落缩进 3 字时“签字：”越过第一个制表位，三条横线错位（用户 2026-12-08 WPS 实测）。"""
+    _, _, doc = built
+    sign = wr.find_paragraph(doc.element.body, lambda t: t.startswith("签字："), "签字行")
+    assert sign.find(qn("w:pPr") + "/" + qn("w:ind")) is None
+    assert [t.get(qn("w:pos")) for t in sign.iter(qn("w:tab")) if t.get(qn("w:pos"))][0] == "1238"
+
+
 def test_page_count_and_sections(built):
     _, _, doc = built
     assert len(doc.sections) == 2  # 封面一节 + 正文一节
