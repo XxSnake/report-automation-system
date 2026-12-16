@@ -41,8 +41,8 @@
   <div class="table-scroll">
   <table class="table result piles">
     <thead><tr>
-      <th>点号</th><th>测试日期</th><th>压板面积(㎡)</th><th>分级荷载(kPa)</th><th>最大荷载(kPa)</th><th>最大沉降量(mm)</th>
-      <th>fak(kPa)</th><th>是否破坏</th><th>极限荷载(kPa)</th><th>相应沉降量(mm)</th><th>特征值(kPa)</th><th>文件</th>
+      <th>点号</th><th>测试日期</th><th>压板面积(㎡)</th><th>荷载单位</th><th>分级荷载</th><th>最大荷载</th><th>最大沉降量(mm)</th>
+      <th>fak(kPa)</th><th>是否破坏</th><th>极限荷载</th><th>相应沉降量(mm)</th><th>特征值(kPa)</th><th>文件</th>
     </tr></thead>
     <tbody>
     {% for r in rows %}
@@ -54,7 +54,7 @@
       {% set set_value = form_values.get('settlement-' ~ i, '') if form_values else (num(r.setting.settlement) if r.setting.settlement is not none else '') %}
       <tr class="{% if failed %}severe{% elif r.possible_failure %}mismatch{% endif %}">
         <td><input type="hidden" name="point_no-{{ i }}" value="{{ r.test.point_no }}">{{ r.test.point_no }}</td>
-        <td>{{ r.test.test_date_text }}</td><td>{{ num(r.test.area) }}</td>
+        <td>{{ r.test.test_date_text }}</td><td>{{ num(r.test.area) }}</td><td>{{ r.test.load_unit }}</td>
         <td>{{ num(r.test.step_load) }}</td><td>{{ num(r.test.max_load) }}</td><td>{{ num(r.test.max_settlement) }}</td>
         <td class="{% if form_errors.get('fak-' ~ i) %}has-error{% endif %}">
           <input name="fak-{{ i }}" value="{{ fak_value }}" data-num data-positive inputmode="decimal" size="6"

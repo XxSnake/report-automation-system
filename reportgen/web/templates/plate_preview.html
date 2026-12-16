@@ -66,7 +66,7 @@
   {% if preview %}
   <div class="table-scroll">
   <table class="table result">
-    <thead><tr><th>试验点号</th><th>压板面积(㎡)</th><th>最大加载值(kN)</th><th>累计沉降量(mm)</th><th>实测极限承载力(kPa)</th>
+    <thead><tr><th>试验点号</th><th>压板面积(㎡)</th><th>最大加载值(kN)</th><th>累计沉降量(mm)</th><th>实测极限承载力({{ preview.results[0].unit }})</th>
       <th>相对应沉降量(mm)</th><th>承载力特征值(kPa)</th></tr></thead>
     <tbody>
     {% for r in preview.results %}

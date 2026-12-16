@@ -9,7 +9,9 @@
 - 破坏：极限荷载取破坏的前一级荷载（GB 50007-2011 第 C.0.7 条），可手动填写；特征值取极限荷载的一半
   （第 C.0.8 条第 2 款，用户 2026-12-08 确认）；
 - 表1“最大加载值(kN)”= 最大荷载(kPa) × 压板面积(㎡)，不修约，去掉末尾多余的 0（用户 2026-12-08）；
-- 七节“第N级”：N = 最大荷载 ÷ 分级荷载（第一级是两级一起加的，用户 2026-12-08）。
+- 七节“第N级”：N = 最大荷载 ÷ 分级荷载（第一级是两级一起加的，用户 2026-12-08）；
+- 荷载单位：仪器文件有的是 kPa、有的是 kN（看汇总表表头）。kN 的文件，报告中“每级加载值”“最大加载荷载”“极限值”
+  直接写 kN（用户 2026-12-16）；与 fak（kPa）比较时换算成 kPa = kN ÷ 压板面积。
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
+from reportgen.common.rounding import round_to
 from reportgen.report_types.pile_low_strain.calc import (  # 写法与低应变、静载相同
     date_header_text,
     date_sentence_text,
@@ -53,6 +56,14 @@ def plain(value: Decimal) -> str:
     return s
 
 
+KN = "kN"
+
+
+def to_kpa(load: Decimal, unit: str, area: Decimal) -> Decimal:
+    """荷载换算成 kPa：文件单位为 kN 时除以压板面积，kPa 时不变。"""
+    return load / area if unit == KN else load
+
+
 def plate_width_mm(area: Decimal) -> Decimal:
     """方形承压板的边长 b (mm) = √面积 × 1000（用户 2026-12-07：方形）。"""
     return area.sqrt() * 1000
@@ -65,7 +76,7 @@ class PointInput:
     test: PlateTest
     fak: Decimal  # 设计地基承载力特征值 (kPa)
     failed: bool = False  # 检测人员确认破坏
-    ultimate: Decimal | None = None  # 破坏点手动填写的极限荷载 (kPa)
+    ultimate: Decimal | None = None  # 破坏点手动填写的极限荷载（单位同仪器文件）
     settlement: Decimal | None = None  # 破坏点手动填写的相应沉降量 (mm)
 
 
@@ -75,13 +86,22 @@ class PointResult:
     area: Decimal  # 压板面积 (㎡)
     fak: Decimal
     design_ultimate: Decimal  # 设计地基极限荷载 = 2fak
-    step_load: Decimal  # 分级荷载 (kPa)
-    max_load: Decimal  # 最大荷载 (kPa)
+    step_load: Decimal  # 分级荷载（单位见 unit）
+    max_load: Decimal  # 最大荷载（单位见 unit）
     max_settlement: Decimal  # 最大荷载下的累计沉降 (mm)
     failed: bool
     ultimate: Decimal  # 地基承载力极限值（未破坏时为最大荷载，写作“≥”）
     settlement: Decimal  # 相应沉降量
     satisfied: bool  # 满足设计要求
+    unit: str = "kPa"  # 荷载单位（仪器文件汇总表表头）：“kPa”或“kN”
+
+    def kpa(self, load: Decimal) -> Decimal:
+        return to_kpa(load, self.unit, self.area)
+
+    @property
+    def design_load(self) -> Decimal:
+        """设计地基极限荷载，单位同仪器文件：kPa 时为 2fak，kN 时为 2fak × 压板面积。"""
+        return self.design_ultimate * self.area if self.unit == KN else self.design_ultimate
 
     @property
     def level(self) -> Decimal:
@@ -90,14 +110,17 @@ class PointResult:
 
     @property
     def max_force_kn(self) -> Decimal:
-        """表1“最大加载值(kN)”= 最大荷载 × 压板面积（360 × 0.5 = 180）。"""
-        return self.max_load * self.area
+        """表1“最大加载值(kN)”：kPa 的文件为最大荷载 × 压板面积（360 × 0.5 = 180）；kN 的文件就是最大荷载。"""
+        return self.max_load if self.unit == KN else self.max_load * self.area
 
     @property
     def characteristic(self) -> Decimal:
         """地基承载力特征值：未破坏为 fak（写作“≥”）；破坏为极限荷载（破坏前一级荷载）的一半
         （用户 2026-12-08 确认；GB 50007-2011 第 C.0.8 条第 2 款）。"""
-        return self.ultimate / 2 if self.failed else self.fak
+        if not self.failed:
+            return self.fak
+        half = self.kpa(self.ultimate) / 2
+        return round_to(half, 0) if self.unit == KN else half  # kN 换算后可能除不尽：GB/T 8170 修约到整数（待确认）
 
     @property
     def ultimate_text(self) -> str:
@@ -132,7 +155,8 @@ def point_result(p: PointInput) -> PointResult:
         failed=p.failed,
         ultimate=ultimate,
         settlement=settlement,
-        satisfied=(not p.failed) or ultimate >= design,
+        satisfied=(not p.failed) or to_kpa(ultimate, t.load_unit, t.area) >= design,
+        unit=t.load_unit,
     )
 
 
@@ -154,29 +178,37 @@ def possible_failure(test: PlateTest, fak: Decimal | None) -> list[str]:
             reasons.append(f"累计沉降 {num(test.max_settlement)}mm 已达到承压板边宽 {plain(b.quantize(Decimal(1)))}mm 的 6%")
     if test.max_settlement >= FAILURE_SETTLEMENT_MM:
         reasons.append(f"累计沉降 {num(test.max_settlement)}mm 已达到 150mm")
-    if fak is not None and test.max_load < fak * ULTIMATE_FACTOR:
-        reasons.append(f"最大荷载 {num(test.max_load)}kPa 小于 2fak = {plain(fak * ULTIMATE_FACTOR)}kPa（没有加载到设计要求）")
+    if fak is not None and to_kpa(test.max_load, test.load_unit, test.area) < fak * ULTIMATE_FACTOR:
+        reasons.append(f"最大荷载 {_load_text(test.max_load, test.load_unit, test.area)} 小于 2fak = "
+                       f"{plain(fak * ULTIMATE_FACTOR)}kPa（没有加载到设计要求）")
     return reasons
 
 
+def _load_text(load: Decimal, unit: str, area: Decimal) -> str:
+    """提示中的荷载：“360kPa”；kN 时附换算值“200kN（÷1.000㎡ = 200kPa）”。"""
+    if unit != KN:
+        return f"{num(load)}kPa"
+    return f"{num(load)}kN（÷{num(area)}㎡ = {plain(round_to(load / area, 2))}kPa）"
+
+
 def point_warnings(r: PointResult) -> list[str]:
-    """录入的 fak 与试验荷载的核对，以及需要人工确认的情况。"""
+    """录入的 fak 与试验荷载的核对（换算成 kPa 比较），以及需要人工确认的情况。"""
     warnings = []
     if not r.failed:
-        if r.max_load != r.design_ultimate:
+        if r.kpa(r.max_load) != r.design_ultimate:
             warnings.append(
-                f"{r.point_no}：最大荷载 {num(r.max_load)}kPa，与录入的 fak {num(r.fak)}kPa 的 2 倍 "
+                f"{r.point_no}：最大荷载 {_load_text(r.max_load, r.unit, r.area)}，与录入的 fak {num(r.fak)}kPa 的 2 倍 "
                 f"{plain(r.design_ultimate)}kPa 不一致，请核对"
             )
-        if r.step_load * LOAD_STEPS != r.design_ultimate:
+        if r.kpa(r.step_load) * LOAD_STEPS != r.design_ultimate:
             warnings.append(
-                f"{r.point_no}：分级荷载 {num(r.step_load)}kPa，不是 2fak = {plain(r.design_ultimate)}kPa 的 1/10"
+                f"{r.point_no}：分级荷载 {_load_text(r.step_load, r.unit, r.area)}，不是 2fak = {plain(r.design_ultimate)}kPa 的 1/10"
                 f"（{plain(r.design_ultimate / LOAD_STEPS)}kPa），请核对（原报告五节：试验荷载分10级加载）"
             )
     elif r.satisfied:
         warnings.append(
-            f"{r.point_no}：已标为破坏，但极限荷载 {num(r.ultimate)}kPa 不小于 2fak = {plain(r.design_ultimate)}kPa，"
-            "报告暂写“满足设计要求”，请核对"
+            f"{r.point_no}：已标为破坏，但极限荷载 {_load_text(r.ultimate, r.unit, r.area)} 不小于 2fak = "
+            f"{plain(r.design_ultimate)}kPa，报告暂写“满足设计要求”，请核对"
         )
     return warnings
 
@@ -262,13 +294,14 @@ def _conclusion_result(groups: list[FakGroup], total: int) -> str:
         ok = [r for r in g.points if not r.failed]
         if ok:
             who = f"{len(ok)}个试验点" if len(ok) == total else f"{point_list(ok)}试验点"
-            sentences.append(f"{who}的地基承载力极限值≥{plain(g.fak * ULTIMATE_FACTOR)}kPa，"
+            limit = "、".join(f"{plain(v)}{ok[0].unit}" for v in distinct(r.design_load for r in ok))
+            sentences.append(f"{who}的地基承载力极限值≥{limit}，"
                              f"地基承载力特征值≥{num(g.fak)}kPa，满足设计要求")
     for g in groups:
         for r in g.points:
             if r.failed:
                 verdict = "满足设计要求" if r.satisfied else "不满足设计要求"
-                sentences.append(f"{r.point_no}试验点的地基承载力极限值为{num(r.ultimate)}kPa，"
+                sentences.append(f"{r.point_no}试验点的地基承载力极限值为{num(r.ultimate)}{r.unit}，"
                                  f"地基承载力特征值为{plain(r.characteristic)}kPa，{verdict}")
     return "经试验分析后得出" + "；".join(sentences) + "，见表1。"
 
@@ -277,8 +310,9 @@ def process_sentence(r: PointResult, last: bool) -> str:
     """七、检测过程逐点一段，按原报告写法（用户 2026-12-08）；最后一段句号，其余分号。
     破坏点没有加载到设计要求、沉降也没有稳定，去掉“已加载至设计要求最大试验荷载，且承压板沉降量达到相对稳定标准，”一句，其余相同。"""
     end = "。" if last else "；"
-    head = (f"{r.point_no}试验点：设计地基极限荷载为{plain(r.design_ultimate)}kPa；当加压至第{plain(r.level)}级"
-            f"{num(r.max_load)}kPa荷载时，累计沉降量为{num(r.max_settlement)}mm，")
+    u = r.unit
+    head = (f"{r.point_no}试验点：设计地基极限荷载为{plain(r.design_load)}{u}；当加压至第{plain(r.level)}级"
+            f"{num(r.max_load)}{u}荷载时，累计沉降量为{num(r.max_settlement)}mm，")
     if not r.failed:
         return head + f"已加载至设计要求最大试验荷载，且承压板沉降量达到相对稳定标准，达到规范终止试验条件终止试验{end}"
     return head + f"达到规范终止试验条件终止试验{end}"
@@ -299,6 +333,7 @@ def paragraphs(
     groups = fak_groups(results)
     points = point_list(results)
     areas = "、".join(f"{num(a)}㎡" for a in distinct(r.area for r in results))
+    unit = results[0].unit  # 同一份报告各点的单位相同（models.validate 检查）
     summary = (f"本次对{project_name}的{n}个试验点（{points}），{_design_text(groups, n)}，"
                f"进行了浅层平板载荷试验，承压板采用面积为{areas}的刚性压板。")
     parties = (f"本项目为{project_name}，位于{project_address}。建设单位为{participants['owner']}，"
@@ -307,8 +342,8 @@ def paragraphs(
     commission = (f"受{client}的委托，依据相关检测试验规范以及设计图纸要求，跟随工程进度，我公司于{date_sentence_text(dates)}"
                   f"对该项目的{n}个试验点（{points}）进行浅层平板载荷试验。")
     intro = (f"根据设计、规范及甲方要求：拟定本次{project_name}共测试{n}个试验点（{points}），承压板采用面积为{areas}的刚性压板，"
-             f"按现行技术规范、规程对地基载荷试验加载分级的规定，每点、每级加载值为{_values((r.step_load for r in results), 'kPa')}，"
-             f"最大加载荷载为{_values((r.max_load for r in results), 'kPa')}。")
+             f"按现行技术规范、规程对地基载荷试验加载分级的规定，每点、每级加载值为{_values((r.step_load for r in results), unit)}，"
+             f"最大加载荷载为{_values((r.max_load for r in results), unit)}。")
     return Paragraphs(
         conclusion_summary=summary,
         conclusion_result=_conclusion_result(groups, n),

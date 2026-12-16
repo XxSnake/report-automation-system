@@ -210,6 +210,10 @@ def validate(project: PlateLoadProject, inputs: Inputs) -> list[str]:
         errors.append("项目信息未勾选百分表")
     if not project.jack_sets:
         errors.append("项目信息未勾选千斤顶及压力表")
+    units = {p.test.load_unit for p in inputs.points}
+    if len(units) > 1:  # 报告中各点的荷载写法要一致（kN 的文件写 kN，用户 2026-12-16）
+        detail = "、".join(f"{p.test.point_no}（{p.test.load_unit}）" for p in inputs.points)
+        errors.append(f"导入数据：各点仪器文件的荷载单位不一致：{detail}。请用同一种单位导出")
     for p in inputs.points:
         s = project.setting(p.test.point_no)
         if s.failed and (s.ultimate is None) != (s.settlement is None):
