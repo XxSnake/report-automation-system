@@ -44,7 +44,7 @@ class Layout:
     number_label: str  # 编号的标签，如“试验桩号”“试验点号”
     number_word: str  # 提示中对编号的称呼，如“桩号”“点号”
     fields: tuple[tuple[str, str], ...]  # 尺寸字段 (键, 标签)，值为数字，可带单位
-    load_unit: str  # 荷载单位，如“kN”“kPa”
+    load_unit: str  # 默认的荷载单位，如“kN”“kPa”；汇总表表头写了单位时以表头为准（LoadFile.load_unit）
     curve_names: tuple[str, ...]  # 三张曲线按位置的名称
     first_step_factor: Decimal  # 第一级荷载 = 分级荷载 × 此倍数
     unload_step_factor: Decimal  # 每级卸载量 = 分级荷载 × 此倍数
@@ -56,7 +56,7 @@ class LoadRow:
     """汇总表的一行（一级荷载）。数值为 Decimal，保留文件里的写法。"""
 
     seq: str
-    load: Decimal  # 荷载（单位见 Layout.load_unit）
+    load: Decimal  # 荷载（单位见 LoadFile.load_unit）
     time_step: Decimal  # 历时本级 (min)
     time_total: Decimal  # 历时累计 (min)
     settle_step: Decimal  # 沉降本级 (mm)
@@ -114,6 +114,7 @@ class LoadFile(LoadSeries):
     curve_rids: list[str]  # 曲线表中三张图的关系编号（按位置）
     curve_values: dict[str, list[str]]  # 曲线表“荷载”“本级沉降”“累计沉降”三行的文字
     curve_number: str | None  # 曲线表上写的编号
+    load_unit: str = ""  # 汇总表“荷载”列表头中的单位（“kN”“kPa”）；表头没写时为 Layout.load_unit
 
 
 # ---------------------------------------------------------------- 文字工具
@@ -206,6 +207,22 @@ def _curve_rows(tbl: etree._Element) -> dict[str, etree._Element]:
 
 
 # ---------------------------------------------------------------- 读取
+
+
+_UNIT = re.compile(r"\((kN|kPa)\)", re.IGNORECASE)
+
+
+def _header_unit(tbl: etree._Element, col: int) -> str:
+    """汇总表“荷载”列表头中的单位：“荷载(kN)”→“kN”，“荷载(kPa)”→“kPa”；没写时为空。
+    平板载荷的文件有的用 kPa、有的用 kN（用户 2026-12-16 上传的样例），要按表头区分。"""
+    rows = tbl.findall(W_TR)
+    for tr in rows[:2]:
+        tcs = _cells(tr)
+        if col < len(tcs):
+            m = _UNIT.search(norm(text_of(tcs[col])))
+            if m:
+                return {"kn": "kN", "kpa": "kPa"}[m.group(1).lower()]
+    return ""
 
 
 _FOOTER = {
@@ -344,6 +361,7 @@ def read_load_file(content: bytes, filename: str, layout: Layout) -> LoadFile:
         curve_rids=rids,
         curve_values={key: [text_of(tc).strip() for tc in tr.findall(W_TC)[1:]] for key, tr in _curve_rows(curve).items()},
         curve_number=m.group(1).strip() if m else None,
+        load_unit=_header_unit(summary, columns["load"]) or layout.load_unit,
     )
 
 
@@ -358,7 +376,7 @@ def rebound_rate(max_settlement: Decimal, rebound: Decimal) -> Decimal:
 def check_load_file(f: LoadFile, layout: Layout) -> list[str]:
     """核对累计值、回弹、分级荷载、曲线表与汇总表是否一致，返回提示（以文件为准）。"""
     no = f.number
-    u = layout.load_unit
+    u = f.load_unit or layout.load_unit
     warnings: list[str] = []
     rows = f.rows
     for prev, row in zip(rows, rows[1:]):

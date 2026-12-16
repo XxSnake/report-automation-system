@@ -416,6 +416,9 @@ def _fill_result_table(body: etree._Element, results: list[calc.PointResult]) ->
     rows = tbl.findall(W_TR)
     header, proto = rows[0], rows[1]
     wr.set_cell_text(wr.cells(header)[0], "试验点号")  # §6 第 7 条
+    if results and results[0].unit == calc.KN:  # kN 的文件，极限值写 kN（用户 2026-12-16）
+        p = next(x for x in wr.cells(header)[4].iter(W_P) if "(kPa)" in wr.text(x))
+        wr.replace_literal(p, "(kPa)", "(kN)")
     wr.set_row_props(header, header=True)
     for p in header.iter(W_P):
         Paragraph(p, None).paragraph_format.keep_with_next = True
