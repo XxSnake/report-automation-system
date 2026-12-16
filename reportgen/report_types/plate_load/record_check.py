@@ -180,9 +180,9 @@ def reading_rows(rows: list[SheetRow]) -> list[ReadingRow]:
     prev_gauges: list[Decimal | None] = [None] * len(COL_GAUGES)
     stage_start = True
     for r in rows:
+        if any(r.filled(c) for c in (COL_STAGE, COL_JACK, COL_LOAD)):
+            stage_start = True  # 新的一级：分级、荷载可以单独一行，也可以与本级第一次读数写在同一行
         if not r.has_readings():
-            if any(r.filled(c) for c in (COL_STAGE, COL_JACK, COL_LOAD)):
-                stage_start = True  # 级行
             continue
         row_hint = previous
         if stage_start or previous is None:

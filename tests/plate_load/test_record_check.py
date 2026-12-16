@@ -60,6 +60,16 @@ def test_reliable_row_and_stage_rows():
     assert out[0].stage_start and not out[1].stage_start
 
 
+def test_stage_on_same_row_as_first_reading():
+    """分级、荷载与本级第一次读数写在同一行时，也重新开始一级：不用上一级的读数纠正整数位。"""
+    rows = [
+        row(1, ("0.31", "0.31", "0.31", "0.31"), "0.31", stage="1", load="40"),
+        row(2, ("1.31", "1.31", "1.31", "1.31"), "1.31", stage="2", load="60"),
+    ]
+    out = reading_rows(rows)
+    assert [(r.stage_start, r.status, str(r.value)) for r in out] == [(True, RELIABLE, "0.31"), (True, RELIABLE, "1.31")]
+
+
 def test_candidates_make_row_consistent():
     """主要结果对不上时，在其他候选中找能使四表平均 = 平均值的组合。"""
     rows = [row(1, ("0.27", ("0.84", "0.28"), "0.33", "0.35"), ("1.21", "0.34", "0.31"))]
