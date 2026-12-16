@@ -93,7 +93,8 @@ report-automation-system/
 ├── 启动录入界面.bat         Windows 双击启动（第一次自动安装并在桌面放快捷方式）
 ├── 启动录入界面.command     Mac 双击启动（同上）
 ├── scripts/
-│   └── launcher_windows.ps1  Windows 启动的实际逻辑（由 .bat 调用，UTF-8 带 BOM）
+│   ├── launcher_windows.ps1  Windows 启动的实际逻辑（由 .bat 调用，UTF-8 带 BOM）
+│   └── record_ocr_check.py   试验：本地识别平板载荷手写原始记录表，与 .JY 逐行比对（plate-load.md §10）
 ├── pyproject.toml
 ├── docs/
 │   ├── design.md             本文档
@@ -114,6 +115,7 @@ report-automation-system/
 │   │   ├── first_page.py     首页表格留在一页上（结论行最小高度随内容减小、检测日期分行），静载和平板载荷共用
 │   │   ├── rsjyc_report.py   报告附件：复制 RS-JYC 仪器文件的汇总表和曲线表（原始 EMF），静载和平板载荷共用
 │   │   ├── rsjyc_load.py     读取 RS-JYC 静载荷测试仪导出的 .docx（静载、浅层平板载荷共用）：汇总表、曲线表、EMF，累计值、回弹、分级的核对
+│   │   ├── rsjyc_jy.py       读取 RS-JYC 软件的数据文件 .JY（二进制，全部原始读数：级数、荷载、时间、12 个通道和平均值）
 │   │   ├── pdf_convert.py    预览用：把 Word/Excel 转成 PDF（优先本机 WPS，其次 LibreOffice），一次只转一个，超时报错
 │   │   └── wps_to_pdf.ps1    pdf_convert 调用的 PowerShell 脚本：通过 WPS 自动化接口导出 PDF（UTF-8 带 BOM、CRLF）
 │   ├── report_types/
@@ -145,6 +147,8 @@ report-automation-system/
 │   │       ├── models.py     录入项、上传文件列表、逐点 fak 与破坏确认、校验、JSON 互转；仪器清单读静载的设置
 │   │       ├── calc.py       每点的极限值和特征值、可能破坏的提示、仪器表、按 fak 分组的结论、工程概况与七节段落
 │   │       ├── report.py     检验检测报告输出（Word），附件复制仪器文件中的汇总表和原始 EMF 曲线
+│   │       ├── record_ocr.py 试验：手写原始记录表扫描件的本地识别（找表格线、切格、只认数字），需另装 .[ocr]
+│   │       ├── record_check.py 试验：识别结果的取舍（四表平均 = 平均值、读数连续）与 .JY 逐行比对，纯函数
 │   │       └── assets/       检验检测报告模板（现行版式的脱敏副本）
 │   └── web/                  录入界面（python -m reportgen.web 启动）
 │       ├── __main__.py       启动：后台运行（已在运行则只打开浏览器，程序已更新则自动重启），只监听 127.0.0.1，日志 logs/web.log
@@ -287,6 +291,7 @@ report-automation-system/
 | 2026-12-08 | 平板载荷签字区改为与其他报告相同的样式（“签字：”加三条横线、标签居中），原报告为一行“批准：审核：主检：”；模板中去掉原段落的首行缩进（用户 WPS 实测：缩进使三条横线错位）。只改平板载荷模板，不改共用的 `fill_signature` | 各报告签字区统一；室内空气模板的签字行也有缩进，但版式已经用户确认，不动共用代码 |
 | 2026-12-08 | 项目列表按报告类型分标签（全部 + 各类，显示项目数）；选过的标签记在 cookie 里，新建项目默认选当前标签的类型 | 用户要求：项目多了以后几种报告混在一起不好找。记住标签是因为从项目页面、设置页回来或删除项目后都回到列表，每次重选很麻烦 |
 | 2026-12-16 | 平板载荷荷载单位按汇总表表头读（kPa 或 kN），`rsjyc_load.LoadFile.load_unit`；kN 的文件报告中写 kN，与 fak 比较时换算成 kPa | 原来默认都是 kPa，用户新上传的文件是 kN，压板面积不是 1㎡ 时数字会错（压板 1.000㎡ 的样例凑巧对） |
+| 2026-12-16 | 手写原始记录表先试本地识别：rapidocr（自带 PP-OCR 模型，onnxruntime）+ opencv + pypdfium2，作为可选依赖 `.[ocr]`；识别输出只允许数字、小数点和“-”；每格用三种图像各认一次，取舍放在纯函数 `record_check.py` | 用户：识别先试本地（扫描件不上传外部服务）。这几个包都有 Windows 版、模型随包安装不用另下载；可选依赖使不用识别的电脑安装不变。取舍规则与识别分开，能用保存的识别结果测试，不需要装识别包 |
 
 ## 10. 路线图
 
@@ -304,3 +309,4 @@ report-automation-system/
 | 10 | 基桩静载试验报告（单桩竖向抗压，pile-static-load.md）：需求分析、脱敏模板与样例、开发 | ✅ 完成，待用户测试（4 项写法待确认，见 pile-static-load.md §9；试验桩以后再做；浅层平板载荷另作第 12 项） |
 | 11 | 在网页里预览报告（用 WPS 在后台转成 PDF 显示） | ✅ 完成，待用户在办公室电脑上测试（云端只用 LibreOffice 测过）；测试通过后删除 `WPS预览检测.bat` 等临时检测工具 |
 | 12 | 浅层平板载荷试验报告（plate-load.md）：需求分析、脱敏模板与样例、开发 | ✅ 完成，待用户测试（首页一页已在 WPS 中确认；签字区错位已修正，待再看） |
+| 13 | 平板载荷手写原始记录 → .JY（plate-load.md §10）：扫描件本地识别、网页核对、生成 RS 软件能打开的 .JY | 进行中：.JY 读取、表格切分、逐格识别、与 .JY 比对已完成（命令行试验）；网页核对、生成 .JY 未开始 |

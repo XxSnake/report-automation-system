@@ -125,6 +125,17 @@ python -m reportgen.web
 它用示例数据生成三种报告和一份原始记录表，在后台用 WPS 导出 PDF，结果写在 `output/WPS预览检测/检测结果.txt`。
 不改动系统和 WPS 的设置。网页预览在办公室电脑上测试通过后删除。
 
+### 手写原始记录识别（试验）
+
+平板载荷手写记录表的本地识别，目前只有命令行（见 `docs/report-types/plate-load.md` §10）：
+
+```bash
+pip install -e ".[ocr]"
+python scripts/record_ocr_check.py 记录表.pdf 点号.JY --out 输出文件夹
+```
+
+输出每一格的识别结果（`cells.csv`）和平均值列与 .JY 的逐行比对（`compare.md`）。
+
 ## 开发
 
 ```bash
