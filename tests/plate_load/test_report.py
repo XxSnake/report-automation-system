@@ -73,6 +73,24 @@ def test_signature_has_no_indent(built):
     assert sign.find(qn("w:pPr") + "/" + qn("w:spacing")).get(qn("w:before")) == "480"
 
 
+def test_cover_fields_have_no_char_indent(tmp_path):
+    """封面三栏不留按字符计的缩进：模板里的 firstLineChars="500" 在 Word、WPS 中优先于 firstLine="0"，
+    整栏右移 5 个字，长工程名称第一行放不下，下划线被挤到下一行（用户 2026-12-17 WPS 实测）。"""
+    project = sample_project(tmp_path)
+    project.info.project_name = "示例" * 9 + "项-示例卫生间毛石换填基础"  # 第一行 19 个汉字加“-”
+    inputs = models.load_inputs(project, tmp_path)
+    out = report.write_report(project, inputs, sample_settings(), tmp_path / "out", tmp_path)
+    body = docx.Document(str(out.path)).element.body
+    name_p = wr.find_paragraph(body, lambda t: t.startswith("工程名称："), "封面工程名称")
+    fields = [name_p, name_p.getnext()]
+    fields += [wr.find_paragraph(body, lambda t, s=s: t.startswith(s), s) for s in ("委托单位：", "检测类别：")]
+    assert wr.text(fields[1]).rstrip("\t") == "示例卫生间毛石换填基础"
+    for p in fields:
+        ind = p.find(qn("w:pPr") + "/" + qn("w:ind"))
+        assert not [k for k in ind.attrib if k.endswith("Chars")]
+        assert ind.get(qn("w:firstLine")) == "0"
+
+
 def test_page_count_and_sections(built):
     _, _, doc = built
     assert len(doc.sections) == 2  # 封面一节 + 正文一节
