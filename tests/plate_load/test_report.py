@@ -131,3 +131,29 @@ def test_template_has_no_real_data():
     assert "docProps/custom.xml" not in names and not any(n.startswith("customXml/") for n in names)
     assert b"docVars" not in z.read("word/settings.xml")
     assert b"<dc:creator></dc:creator>" in z.read("docProps/core.xml") or b"<dc:creator/>" in z.read("docProps/core.xml")
+
+
+def test_instruments_in_songti(built):
+    """首页“仪器设备”各行中西文一律宋体（用户 2026-12-17：模板中数字为 Times New Roman）。"""
+    _, _, doc = built
+    table = wr.table_starting_with(doc.element.body, report.FIRST_PAGE_TABLE)
+    first = wr.find_paragraph(table, lambda t: t.startswith("百分表"), "仪器设备第 1 行")
+    lines = [first, first.getnext()]
+    assert wr.text(lines[1]).startswith("千斤顶")
+    for p in lines:
+        for r in p.iter(qn("w:r")):
+            fonts = r.find(qn("w:rPr") + "/" + qn("w:rFonts"))
+            assert {k.split("}")[1]: v for k, v in fonts.attrib.items()} == \
+                {"ascii": "宋体", "hAnsi": "宋体", "eastAsia": "宋体", "cs": "宋体"}
+
+
+def test_end_note_after_result_table(built):
+    """表1 后面接“（此页以下无正文）”（用户 2026-12-17），表的最后一行与它不分页。"""
+    _, _, doc = built
+    tbl = report._result_table(doc.element.body)
+    note = tbl.getnext()
+    assert wr.text(note) == "（此页以下无正文）"
+    assert note.find(qn("w:pPr") + "/" + qn("w:ind")) is None
+    assert wr.text(note.getnext()) == ""  # 原来的分页段落仍在后面，附件一另起一页
+    last = tbl.findall(qn("w:tr"))[-1]
+    assert all(p.find(qn("w:pPr") + "/" + qn("w:keepNext")) is not None for p in last.iter(qn("w:p")))
