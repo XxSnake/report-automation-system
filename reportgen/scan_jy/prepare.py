@@ -11,6 +11,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from statistics import median
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -61,6 +62,31 @@ def _runs(dark: np.ndarray, axis: int, min_run: int) -> np.ndarray:
     return out if axis == 1 else out.T
 
 
+def estimate_skew(img: Image.Image, max_deg: float = 2.0) -> float:
+    """估计扫描件的倾斜角（度，逆时针为正，转回去的角度）：印刷横线转平时，每行的深色像素数起伏最大。
+
+    扫描件常有零点几度的倾斜，横线斜着走，连续深色段太短，找不到表格线。
+    """
+    small = img.convert("L")
+    small = small.resize((800, round(small.height * 800 / small.width)))
+    mask = Image.fromarray(((np.asarray(small) < 160) * 255).astype(np.uint8))
+
+    def score(angle: float) -> float:
+        rows = np.asarray(mask.rotate(angle, resample=Image.BILINEAR, fillcolor=0), dtype=np.float64).sum(axis=1)
+        return float((rows**2).sum())
+
+    coarse = max(np.arange(-max_deg, max_deg + 1e-9, 0.25), key=score)
+    fine = max(np.arange(coarse - 0.25, coarse + 0.25 + 1e-9, 0.05), key=score)
+    return float(fine) if abs(fine) >= 0.1 else 0.0
+
+
+def deskew(img: Image.Image) -> Image.Image:
+    angle = estimate_skew(img)
+    if angle == 0.0:
+        return img
+    return img.rotate(angle, resample=Image.BICUBIC, fillcolor=(255, 255, 255))
+
+
 def find_grid(img: Image.Image) -> Grid:
     gray = np.asarray(img.convert("L"), dtype=np.int16)
     dark = gray < 160
@@ -73,9 +99,24 @@ def find_grid(img: Image.Image) -> Grid:
     return Grid(ys, xs)
 
 
-def data_rows(grid: Grid, min_h: int = 30, max_h: int = 75) -> list[tuple[int, int]]:
-    """数据行：表格下部高度相近的连续各行（表头各行较高或不规则）。"""
-    rows = [(a, b) for a, b in zip(grid.ys, grid.ys[1:]) if min_h <= b - a <= max_h]
+def data_rows(grid: Grid, min_h: int = 30, max_h: int = 75, tol: float = 0.12) -> list[tuple[int, int]]:
+    """数据行：表格下部高度相近的连续各行（表头各行较高或不规则）。
+
+    少印了一条横线时，两行（或三行）并成一个整数倍高的格子，按行高等分拆开，不让它截断连续的数据行。
+    """
+    spans = list(zip(grid.ys, grid.ys[1:]))
+    heights = [b - a for a, b in spans if min_h <= b - a <= max_h]
+    if not heights:
+        return []
+    unit = median(heights)
+    rows: list[tuple[int, int]] = []
+    for a, b in spans:
+        h = b - a
+        k = round(h / unit)
+        if min_h <= h <= max_h:
+            rows.append((a, b))
+        elif k >= 2 and abs(h / unit - k) <= tol and min_h <= h / k <= max_h:
+            rows.extend((a + round(h * i / k), a + round(h * (i + 1) / k)) for i in range(k))
     # 取最长的一段连续行
     best: list[tuple[int, int]] = []
     cur: list[tuple[int, int]] = []
@@ -96,7 +137,7 @@ def prepare(source: Path, out_dir: Path) -> list[Path]:
     pages = pdf_pages(source, out_dir) if source.suffix.lower() == ".pdf" else [source]
     outputs: list[Path] = []
     for pno, page in enumerate(pages, start=1):
-        img = Image.open(page).convert("RGB")
+        img = deskew(Image.open(page).convert("RGB"))
         grid = find_grid(img)
         rows = data_rows(grid)
         if not rows or len(grid.xs) < 10:
