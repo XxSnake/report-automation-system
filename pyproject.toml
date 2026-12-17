@@ -15,6 +15,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.27"]  # httpx：FastAPI TestClient
+# 扫描原始记录生成 .JY（reportgen/scan_jy）：切图用；PDF 转图另需 poppler 的 pdftoppm
+scan = ["numpy>=1.26", "Pillow>=10"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -30,6 +32,8 @@ include = ["reportgen*"]
 "reportgen.web" = ["templates/*.html", "static/*"]
 # 网页预览时调用 WPS 导出 PDF 的脚本（UTF-8 带 BOM）
 "reportgen.common" = ["*.ps1"]
+# 生成 .JY 用的模板（RS 软件保存的文件的脱敏副本）
+"reportgen.scan_jy" = ["templates/*.JY"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

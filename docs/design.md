@@ -102,6 +102,7 @@ report-automation-system/
 │       ├── pile-low-strain.md 基桩低应变检测业务规则
 │       ├── pile-static-load.md 基桩静载试验业务规则
 │       └── plate-load.md     浅层平板载荷试验业务规则
+│   └── scan-to-jy.md         扫描手写原始记录生成 RS 软件的 .JY 数据文件
 ├── reportgen/
 │   ├── common/               各报告类型共用
 │   │   ├── rounding.py       修约
@@ -113,6 +114,7 @@ report-automation-system/
 │   │                         页眉去横线、“共 N 页”页数域、声明修改、签字区、表格行属性、水印、文档属性
 │   │   ├── first_page.py     首页表格留在一页上（结论行最小高度随内容减小、检测日期分行），静载和平板载荷共用
 │   │   ├── rsjyc_report.py   报告附件：复制 RS-JYC 仪器文件的汇总表和曲线表（原始 EMF），静载和平板载荷共用
+│   │   ├── rsjyc_jy.py       RS-JYC 软件的 .JY 数据文件：读取、以已有文件为模板生成
 │   │   ├── rsjyc_load.py     读取 RS-JYC 静载荷测试仪导出的 .docx（静载、浅层平板载荷共用）：汇总表、曲线表、EMF，累计值、回弹、分级的核对
 │   │   ├── pdf_convert.py    预览用：把 Word/Excel 转成 PDF（优先本机 WPS，其次 LibreOffice），一次只转一个，超时报错
 │   │   └── wps_to_pdf.ps1    pdf_convert 调用的 PowerShell 脚本：通过 WPS 自动化接口导出 PDF（UTF-8 带 BOM、CRLF）
@@ -146,6 +148,7 @@ report-automation-system/
 │   │       ├── calc.py       每点的极限值和特征值、可能破坏的提示、仪器表、按 fak 分组的结论、工程概况与七节段落
 │   │       ├── report.py     检验检测报告输出（Word），附件复制仪器文件中的汇总表和原始 EMF 曲线
 │   │       └── assets/       检验检测报告模板（现行版式的脱敏副本）
+│   ├── scan_jy/              扫描原始记录 → .JY：prepare 切图、check 核对、build 生成（python -m reportgen.scan_jy）；templates/ 为 .JY 模板
 │   └── web/                  录入界面（python -m reportgen.web 启动）
 │       ├── __main__.py       启动：后台运行（已在运行则只打开浏览器，程序已更新则自动重启），只监听 127.0.0.1，日志 logs/web.log
 │       ├── version.py        程序版本：reportgen 下程序文件内容的摘要，/api/health 报告，用于判断后台是不是旧程序
@@ -287,6 +290,7 @@ report-automation-system/
 | 2026-12-08 | 平板载荷签字区改为与其他报告相同的样式（“签字：”加三条横线、标签居中），原报告为一行“批准：审核：主检：”；模板中去掉原段落的首行缩进（用户 WPS 实测：缩进使三条横线错位）。只改平板载荷模板，不改共用的 `fill_signature` | 各报告签字区统一；室内空气模板的签字行也有缩进，但版式已经用户确认，不动共用代码 |
 | 2026-12-08 | 项目列表按报告类型分标签（全部 + 各类，显示项目数）；选过的标签记在 cookie 里，新建项目默认选当前标签的类型 | 用户要求：项目多了以后几种报告混在一起不好找。记住标签是因为从项目页面、设置页回来或删除项目后都回到列表，每次重选很麻烦 |
 | 2026-12-16 | 平板载荷荷载单位按汇总表表头读（kPa 或 kN），`rsjyc_load.LoadFile.load_unit`；kN 的文件报告中写 kN，与 fak 比较时换算成 kPa | 原来默认都是 kPa，用户新上传的文件是 kN，压板面积不是 1㎡ 时数字会错（压板 1.000㎡ 的样例凑巧对） |
+| 2026-12-17 | 扫描原始记录生成 .JY：识别由 Claude 看图完成（技能 `.claude/skills/scan-to-jy`），程序只做切图、核对、生成；.JY 以 RS 软件保存的文件为模板，未认出的字节照抄 | 本地识别软件认不出这份手写记录（试验结果见 scan-to-jy.md §1）；RS 软件没有导入功能，生成它自己的数据文件比模拟键盘可靠，用户已验证能打开 |
 
 ## 10. 路线图
 
@@ -304,3 +308,4 @@ report-automation-system/
 | 10 | 基桩静载试验报告（单桩竖向抗压，pile-static-load.md）：需求分析、脱敏模板与样例、开发 | ✅ 完成，待用户测试（4 项写法待确认，见 pile-static-load.md §9；试验桩以后再做；浅层平板载荷另作第 12 项） |
 | 11 | 在网页里预览报告（用 WPS 在后台转成 PDF 显示） | ✅ 完成，待用户在办公室电脑上测试（云端只用 LibreOffice 测过）；测试通过后删除 `WPS预览检测.bat` 等临时检测工具 |
 | 12 | 浅层平板载荷试验报告（plate-load.md）：需求分析、脱敏模板与样例、开发 | ✅ 完成，待用户测试（首页一页已在 WPS 中确认；签字区错位已修正，待再看） |
+| 13 | 扫描手写原始记录生成 .JY（scan-to-jy.md）：.JY 读写、切图、核对、技能 | ✅ 平板载荷完成（样例 3-13# 生成的文件与 RS 软件保存的读数相同），待用户用新的记录试用；静载以后再做 |

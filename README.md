@@ -18,6 +18,7 @@
 - [基桩低应变检测业务规则](docs/report-types/pile-low-strain.md)
 - [基桩静载试验业务规则](docs/report-types/pile-static-load.md)
 - [浅层平板载荷试验业务规则](docs/report-types/plate-load.md)
+- [扫描原始记录生成 .JY](docs/scan-to-jy.md)：手写记录扫描后由 Claude 识别，生成 RS 软件能打开的数据文件
 - [开发约定](AGENTS.md)：人、Claude、Codex 共用
 
 ## 使用：在浏览器中录入
