@@ -200,6 +200,21 @@ def set_paragraph_text(p: etree._Element, s: str) -> None:
     set_t(etree.SubElement(keep, qn("w:t")), s)
 
 
+def set_run_font(run: etree._Element, name: str) -> None:
+    """run 的中西文字体都设为 name（去掉主题字体，否则主题字体优先）。"""
+    rpr = run.find(qn("w:rPr"))
+    if rpr is None:
+        rpr = etree.Element(qn("w:rPr"))
+        run.insert(0, rpr)
+    fonts = rpr.find(qn("w:rFonts"))
+    if fonts is None:
+        fonts = etree.Element(qn("w:rFonts"))
+        rpr.insert(1 if rpr.find(qn("w:rStyle")) is not None else 0, fonts)
+    fonts.attrib.clear()
+    for attr in ("ascii", "hAnsi", "eastAsia", "cs"):
+        fonts.set(qn(f"w:{attr}"), name)
+
+
 def find_paragraph(body: etree._Element, predicate: Callable[[str], bool], what: str) -> etree._Element:
     for p in body.iter(W_P):
         if predicate(text(p)):

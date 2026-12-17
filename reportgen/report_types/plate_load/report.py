@@ -58,6 +58,7 @@ _COVER_BLANKS_PER_LINE = 2
 FIRST_PAGE_TABLE = "*工程名称"  # 首页表格第一格
 CONCLUSION_LABEL = "检验检测结论"
 APPENDIX_HEADING = "附件一"
+END_NOTE = "（此页以下无正文）"
 APPENDIX_TITLE = "浅层平板载荷试验汇总表"  # 仪器文件写“压板静载试验汇总表”，改为规范用语（用户 2026-12-07）
 TEMPLATE_PAGE_COUNT = "16"  # 模板页眉“共 16 页”（原报告手写的数字）
 
@@ -332,6 +333,9 @@ def _fix_first_page(body: etree._Element, lines: list[str]) -> None:
     table = wr.table_starting_with(body, FIRST_PAGE_TABLE)
     p = wr.find_paragraph(table, lambda t: t.strip() == "{{instruments}}", "首页仪器设备")
     set_paragraph_text(p, lines[0])
+    # 模板中这一栏数字、字母用 Times New Roman，汉字用新宋体，看起来不统一：一律用宋体（用户 2026-12-17）
+    for r in p.iter(wr.W_R):
+        wr.set_run_font(r, "宋体")
     for line in reversed(lines[1:]):
         extra = copy.deepcopy(p)
         set_paragraph_text(extra, line)
@@ -435,3 +439,19 @@ def _fill_result_table(body: etree._Element, results: list[calc.PointResult]) ->
             wr.set_cell_text(tc, s)
         wr.set_row_props(tr)
         tbl.append(tr)
+    _add_end_note(body, tbl)
+
+
+def _add_end_note(body: etree._Element, tbl: etree._Element) -> None:
+    """表1 后面接“（此页以下无正文）”（用户 2026-12-17）：表1 是正文的最后一部分，后面附件一另起一页，
+    这一页下面常留大片空白。格式照首页结论中的同一句，去掉缩进；表的最后一行与它不分页，免得它单独落到下一页。"""
+    proto = wr.find_paragraph(body, lambda t: t.strip() == END_NOTE, "首页“（此页以下无正文）”")
+    note = copy.deepcopy(proto)
+    ppr = note.find(qn("w:pPr"))
+    if ppr is not None:
+        for ind in ppr.findall(qn("w:ind")):
+            ppr.remove(ind)
+    Paragraph(note, None).paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    tbl.addnext(note)
+    for p in tbl.findall(W_TR)[-1].iter(W_P):
+        Paragraph(p, None).paragraph_format.keep_with_next = True
