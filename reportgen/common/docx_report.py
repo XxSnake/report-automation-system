@@ -341,7 +341,9 @@ def _cover_layout(p: etree._Element, start: int, line_end: int) -> None:
     fmt.left_indent = Twips(start)
     ppr = p.find(qn("w:pPr"))
     ind = ppr.find(qn("w:ind"))
-    for attr in ("start", "firstLine", "hanging"):
+    # 按字符计的缩进（如模板里的 firstLineChars="500"）在 Word、WPS 中优先于按缇计的值，必须一并去掉，
+    # 否则整栏右移、第一行放不下时下划线被挤到下一行（LibreOffice 忽略这些属性，预览里看不出来）
+    for attr in ("start", "firstLine", "hanging", "startChars", "leftChars", "firstLineChars", "hangingChars"):
         ind.attrib.pop(qn(f"w:{attr}"), None)
     ind.set(qn("w:left"), str(start))
     ind.set(qn("w:firstLine"), "0")
