@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import pdf_preview_card %}
+{% from "_macros.html" import pdf_preview_card, pending_dates_card %}
 {% block title %}预览与导出{% endblock %}
 
 {% macro problem_list(items) -%}
@@ -58,6 +58,8 @@
     <ul class="problems">{% for w in check.warnings %}<li>{{ w }}</li>{% endfor %}</ul>
   </section>
   {% endif %}
+
+  {{ pending_dates_card(base, pending_dates) }}
 
   {% if check.notices %}
   <section class="card card-info">

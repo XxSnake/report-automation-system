@@ -25,7 +25,7 @@ from lxml import etree
 
 from reportgen.common import docx_report as wr
 from reportgen.common import first_page, rsjyc_report
-from reportgen.common.docx_report import W_P, W_R, W_TR, CoverLayout, ReportOutput, fmt_date, set_paragraph_text
+from reportgen.common.docx_report import W_P, W_R, W_TR, CoverLayout, ReportOutput, set_paragraph_text
 from reportgen.common.settings import Settings
 from reportgen.common.storage import DEFAULT_DATA_DIR
 from reportgen.report_types.pile_low_strain.report import STATEMENT_6  # 声明第 6 条与低应变相同（§6）
@@ -243,8 +243,7 @@ def _info_errors(project: StaticLoadProject, settings: Settings) -> list[str]:
             errors.append(f"项目信息未填写{label}")
     if not [n for n in info.inspectors if n.strip()]:
         errors.append("项目信息未填写检测人员")
-    if info.report_date is None:
-        errors.append("项目信息未填写报告日期")
+    # 报告日期可以先空着（报告中留空，项目列表标“日期待定”；models.pending_dates）
     return errors
 
 
@@ -282,7 +281,7 @@ def _placeholders(project: StaticLoadProject, inputs: Inputs, paragraphs: calc.P
         "client_phone": info.client_phone.strip() or "/",  # 联系电话可以不填（同低应变）
         "inspectors": "、".join(n.strip() for n in info.inspectors if n.strip()),
         "test_date": calc.date_header_text(inputs.dates),
-        "report_date": fmt_date(info.report_date),
+        "report_date": wr.fmt_date_or_blank(info.report_date),
         "pile_count": str(len(inputs.piles)),
         "builder": parts["owner"],
         "designer": parts["designer"],

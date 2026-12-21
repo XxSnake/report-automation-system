@@ -73,7 +73,7 @@ def project_page(request: Request, project: StaticLoadProject, page: str, templa
     return render(
         request, template, status_code=status_code, project=project, page=page, pages=PAGES,
         problem_counts=counts, base=f"{PREFIX}/{project.id}", saved=request.query_params.get("saved") == "1",
-        inputs=inputs, **ctx,
+        inputs=inputs, pending_dates=models.pending_dates(project), **ctx,
     )
 
 

@@ -53,7 +53,8 @@
       </td>
       {% else %}
       <td><a href="{{ row.prefix }}/{{ row.id }}/info">{{ row.report_no or "（未填写）" }}</a></td>
-      <td><a href="{{ row.prefix }}/{{ row.id }}/info">{{ row.project_name or "未命名项目" }}</a></td>
+      <td><a href="{{ row.prefix }}/{{ row.id }}/info">{{ row.project_name or "未命名项目" }}</a>
+        {% if row.pending_dates %}<span class="tag tag-warn" title="{{ row.pending_dates | join('、') }}还没有填写，报告中先留空">日期待定</span>{% endif %}</td>
       {% if show_type %}<td class="nowrap">{{ row.report_type }}</td>{% endif %}
       <td>{{ row.test_date or "—" }}</td>
       <td>{% if row.simulated %}<span class="tag tag-sim">模拟项目</span>{% else %}<span class="tag">实际检测</span>{% endif %}</td>
@@ -88,6 +89,8 @@
 <section class="note">
   <h2>说明</h2>
   <ul>
+    <li><b>日期待定</b>：报告日期（室内空气还有检测日期）确定不了时可以先空着，报告照常生成，日期处留空；
+      这样的项目在工程名称后标“日期待定”，鼠标停在上面可看到缺哪个日期。</li>
     <li><b>分类</b>：上方的标签按报告类型分类，数字是项目数；下次打开仍显示上次选的一类。</li>
     <li><b>复制</b>：用于同一工程的另一栋楼、另一批桩等。工程与单位信息、检测人员等照抄，工程名称后加“（副本）”；
       报告编号、日期和数据（读数、上传的文件）不复制。鼠标停在“复制”按钮上可看到这一类具体复制哪些。</li>

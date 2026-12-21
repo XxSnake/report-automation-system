@@ -28,7 +28,7 @@ from docx.text.paragraph import Paragraph
 from lxml import etree
 
 from reportgen.common import docx_report as wr
-from reportgen.common.docx_report import W_P, W_R, W_TC, W_TR, CoverLayout, ReportOutput, fmt_date
+from reportgen.common.docx_report import W_P, W_R, W_TC, W_TR, CoverLayout, ReportOutput
 from reportgen.common.settings import Settings
 from reportgen.common.storage import DEFAULT_DATA_DIR
 
@@ -181,8 +181,7 @@ def _info_errors(project: PileProject, settings: Settings) -> list[str]:
             errors.append(f"项目信息未填写{label}")
     if not [n for n in info.inspectors if n.strip()]:
         errors.append("项目信息未填写检测人员")
-    if info.report_date is None:
-        errors.append("项目信息未填写报告日期")
+    # 报告日期可以先空着（报告中留空，项目列表标“日期待定”；models.pending_dates）
     model, serial = instrument(settings)
     if not model:
         errors.append("本机设置未填写低应变检测仪器型号")
@@ -234,7 +233,7 @@ def _placeholders(project: PileProject, inputs: Inputs, settings: Settings) -> d
         "client_phone": info.client_phone.strip() or "/",  # 联系电话可以不填，留空填“/”（用户 2026-12-01 确定）
         "inspectors": "、".join(n.strip() for n in info.inspectors if n.strip()),
         "test_date": calc.date_header_text(detection_dates(project, inputs)),
-        "report_date": fmt_date(info.report_date),
+        "report_date": wr.fmt_date_or_blank(info.report_date),
         "pile_count": str(len(inputs.summary.piles)),
         "builder": parts["owner"],
         "designer": parts["designer"],

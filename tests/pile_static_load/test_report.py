@@ -119,14 +119,25 @@ def test_failed_pile_and_ra_groups(tmp_path):
 
 def test_missing_info_is_reported(tmp_path):
     project = sample_project(tmp_path)
-    project.info.report_date = None
+    project.info.project_name = ""
     inputs = models.load_inputs(project, tmp_path)
     errors, notices = report.report_problems(project, inputs, sample_settings(), tmp_path)
-    assert errors == ["项目信息未填写报告日期"]
+    assert errors == ["项目信息未填写工程名称"]
     assert len(notices) == 2  # Logo 未配置
     with pytest.raises(models.ValidationError) as e:
         report.build_report(project, inputs, sample_settings(), tmp_path)
     assert e.value.errors == errors
+
+
+def test_report_date_can_be_left_blank(tmp_path):
+    """确定不了报告日期时可以先出报告，日期处留空（用户 2026-12-21）。"""
+    project = sample_project(tmp_path)
+    project.info.report_date = None
+    assert models.pending_dates(project) == ["报告日期"]
+    inputs = models.load_inputs(project, tmp_path)
+    assert report.report_problems(project, inputs, sample_settings(), tmp_path)[0] == []
+    out = report.build_report(project, inputs, sample_settings(), tmp_path)
+    assert "报告日期：" + wr.BLANK_DATE in "".join(body_texts(out.document))
 
 
 def test_preview(tmp_path):

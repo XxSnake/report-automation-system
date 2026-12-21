@@ -82,6 +82,7 @@ def project_page(request: Request, project: PileProject, page: str, template: st
         base=f"{PREFIX}/{project.id}",
         saved=request.query_params.get("saved") == "1",
         inputs=inputs,
+        pending_dates=models.pending_dates(project),
         **ctx,
     )
 

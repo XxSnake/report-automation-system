@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import pdf_preview_card %}
+{% from "_macros.html" import pdf_preview_card, pending_dates_card %}
 {% block title %}预览与导出{% endblock %}
 
 {% macro problem_list(items) -%}
@@ -46,6 +46,8 @@
     <ul class="problems">{% for w in warnings %}<li>{{ w }} <a href="{{ base }}/data">去“导入数据”查看 →</a></li>{% endfor %}</ul>
   </section>
   {% endif %}
+
+  {{ pending_dates_card(base, pending_dates) }}
 
   {% if notices %}
   <section class="card card-info">

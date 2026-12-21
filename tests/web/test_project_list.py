@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from reportgen.report_types.pile_low_strain import models as pile_models
 from reportgen.report_types.pile_static_load import models as static_models
 from reportgen.web.home import TYPE_COOKIE
@@ -59,3 +61,21 @@ def test_empty_type_and_unknown_type(client):
 
     r = client.get("/?type=unknown")  # 不认识的类型按“全部”
     assert indoor in r.text and r.cookies.get(TYPE_COOKIE) == "all"
+
+
+def test_pending_dates_marked(client, dirs):
+    """报告日期没填的项目：列表和项目页面标“日期待定”，预览页提示可先导出；填上后标注消失。"""
+    project_id = make(client, "pile_static_load")
+    tag = 'class="tag tag-warn"'  # 页面说明文字里也有“日期待定”，按标注本身检查
+    html = client.get("/").text
+    assert tag in html and "报告日期还没有填写，报告中先留空" in html
+    assert tag in client.get(f"/pile-static-load/{project_id}/info").text
+    page = client.get(f"/pile-static-load/{project_id}/preview").text
+    assert "不影响导出" in page and "项目信息未填写报告日期" not in page
+
+    store = static_models.project_store(dirs[0])
+    project = store.load(project_id)
+    project.info.report_date = date(2026, 12, 21)
+    store.save(project)
+    assert tag not in client.get("/").text
+    assert tag not in client.get(f"/pile-static-load/{project_id}/info").text

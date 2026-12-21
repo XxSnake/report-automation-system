@@ -302,6 +302,12 @@ def load_inputs(project: StaticLoadProject, root: Path | str = DEFAULT_DATA_DIR)
 # ---------------------------------------------------------------- 校验
 
 
+def pending_dates(project: StaticLoadProject) -> list[str]:
+    """报告中要写、还没填写的日期。可以先空着导出（报告中留空），项目列表和项目页面标“日期待定”（用户 2026-12-21）。
+    检测日期不在此列：取各桩仪器文件的测试日期。"""
+    return ["报告日期"] if project.info.report_date is None else []
+
+
 def validate(project: StaticLoadProject, inputs: Inputs) -> list[str]:
     """检查录入数据和上传文件能否用于出报告（§7），返回中文错误提示列表（为空表示通过）。"""
     errors: list[str] = []

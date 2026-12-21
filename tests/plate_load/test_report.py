@@ -115,12 +115,22 @@ def test_failed_point_in_report(tmp_path):
 
 def test_missing_info_is_error(tmp_path):
     project = sample_project(tmp_path)
-    project.info.report_date = None
+    project.info.report_date = None  # 报告日期可以空着，不算错误
     project.dial_gauges = []
     inputs = models.load_inputs(project, tmp_path)
     with pytest.raises(models.ValidationError) as e:
         report.build_report(project, inputs, sample_settings(), tmp_path)
-    assert "项目信息未填写报告日期" in e.value.errors and "项目信息未勾选百分表" in e.value.errors
+    assert "项目信息未勾选百分表" in e.value.errors
+    assert not [m for m in e.value.errors if "日期" in m]
+
+
+def test_report_date_can_be_left_blank(tmp_path):
+    """确定不了报告日期时可以先出报告，日期处留空（用户 2026-12-21）。"""
+    project = sample_project(tmp_path)
+    project.info.report_date = None
+    assert models.pending_dates(project) == ["报告日期"]
+    out = report.build_report(project, models.load_inputs(project, tmp_path), sample_settings(), tmp_path)
+    assert "报告日期：" + wr.BLANK_DATE in "".join(body_texts(out.document))
 
 
 def test_template_has_no_real_data():
