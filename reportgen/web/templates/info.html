@@ -25,9 +25,9 @@
     <fieldset class="card">
       <legend>检测</legend>
       {{ input("inspectors", "检测人员", values, errors, wide=True, hint="多人用顿号“、”或空格分开") }}
-      {{ input("test_date", "检测日期", values, errors, type="date") }}
+      {{ input("test_date", "检测日期", values, errors, type="date", hint="确定不了可以先空着：报告中留空，项目列表标“日期待定”") }}
       {{ input("analysis_date", "分析日期", values, errors, type="date") }}
-      {{ input("report_date", "报告日期", values, errors, type="date") }}
+      {{ input("report_date", "报告日期", values, errors, type="date", hint="确定不了可以先空着：报告中留空，项目列表标“日期待定”") }}
     </fieldset>
 
     <fieldset class="card">

@@ -12,7 +12,8 @@ from docx.oxml.ns import qn
 
 from reportgen.common.settings import Settings, load_settings, save_settings
 from reportgen.report_types.indoor_air import calc, report
-from reportgen.report_types.indoor_air.models import Instrument, ValidationError
+from reportgen.common.docx_report import BLANK_DATE
+from reportgen.report_types.indoor_air.models import Instrument, ValidationError, pending_dates
 from reportgen.report_types.indoor_air.sampling import Room, sampling_summary
 from reportgen.report_types.indoor_air.standards import BuildingClass
 
@@ -144,6 +145,17 @@ def test_project_and_company_fields(doc_11):
 
 def test_date_format_without_zero_padding():
     assert report.fmt_date(date(2026, 8, 4)) == "2026年8月4日"
+
+
+def test_dates_can_be_left_blank():
+    """确定不了日期时可以先出报告：检测日期、报告日期留空（用户 2026-12-21）。"""
+    project = _project()
+    project.info.test_date = project.info.report_date = None
+    assert pending_dates(project) == ["检测日期", "报告日期"]
+    errors, _ = report.report_problems(project, make_settings())
+    assert not [e for e in errors if "日期" in e]
+    text = _text(_build(project).document.element.body)
+    assert "检测日期" + BLANK_DATE in text and "报告日期：" + BLANK_DATE in text
 
 
 def test_known_template_errors_fixed(doc_11):

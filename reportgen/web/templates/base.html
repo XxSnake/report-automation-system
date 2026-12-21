@@ -27,6 +27,8 @@
       <span class="report-no">{{ project.output_report_no or "未填写报告编号" }}</span>
       <span class="project-name">{{ project.info.project_name or "未命名项目" }}</span>
       {% if project.simulated %}<span class="tag tag-sim">模拟项目</span>{% endif %}
+      {% if pending_dates %}<a class="tag tag-warn" href="{{ base }}/info"
+        title="{{ pending_dates | join('、') }}还没有填写，报告中先留空">日期待定</a>{% endif %}
     </div>
     <nav class="steps">
       {% for key, label in pages %}

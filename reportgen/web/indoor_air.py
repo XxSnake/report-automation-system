@@ -116,6 +116,7 @@ def project_page(request: Request, project: IndoorAirProject, page: str, templat
         problem_counts=counts,
         base=f"{PREFIX}/{project.id}",
         saved=saved,
+        pending_dates=models.pending_dates(project),
         **ctx,
     )
 

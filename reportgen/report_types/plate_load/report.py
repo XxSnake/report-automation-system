@@ -31,7 +31,6 @@ from reportgen.common.docx_report import (
     W_TR,
     CoverLayout,
     ReportOutput,
-    fmt_date,
     set_paragraph_text,
 )
 from reportgen.common.settings import Settings
@@ -230,8 +229,7 @@ def _info_errors(project: PlateLoadProject, settings: Settings) -> list[str]:
             errors.append(f"项目信息未填写{label}")
     if not [n for n in info.inspectors if n.strip()]:
         errors.append("项目信息未填写检测人员")
-    if info.report_date is None:
-        errors.append("项目信息未填写报告日期")
+    # 报告日期可以先空着（报告中留空，项目列表标“日期待定”；models.pending_dates）
     return errors
 
 
@@ -266,7 +264,7 @@ def _placeholders(project: PlateLoadProject, inputs: Inputs, paragraphs: calc.Pa
         "client_phone": info.client_phone.strip() or "/",
         "inspectors": "、".join(n.strip() for n in info.inspectors if n.strip()),
         "test_date": calc.date_header_text(inputs.dates),
-        "report_date": fmt_date(info.report_date),
+        "report_date": wr.fmt_date_or_blank(info.report_date),
         "builder": parts["owner"],
         "designer": parts["designer"],
         "supervisor": parts["supervisor"],

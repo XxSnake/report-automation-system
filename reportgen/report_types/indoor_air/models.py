@@ -307,6 +307,12 @@ def _room_point_count(room: Room, errors: list[str]) -> int | None:
         return None
 
 
+def pending_dates(project: IndoorAirProject) -> list[str]:
+    """报告中要写、还没填写的日期。可以先空着导出（报告中留空），项目列表和项目页面标“日期待定”（用户 2026-12-21）。"""
+    info = project.info
+    return [label for label, d in (("检测日期", info.test_date), ("报告日期", info.report_date)) if d is None]
+
+
 def validate(project: IndoorAirProject) -> list[str]:
     """检查录入数据能否用于计算，返回中文错误提示列表（为空表示通过）。"""
     errors: list[str] = []

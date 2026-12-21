@@ -51,6 +51,15 @@ def fmt_date(d: date) -> str:
     return f"{d.year}年{d.month}月{d.day}日"
 
 
+# 日期还没确定时报告中的写法：留出空位，打印后可手写（用户 2026-12-21：确定不了具体时间的项目允许留空，先出报告）
+BLANK_DATE = "\u3000\u3000年\u3000\u3000月\u3000\u3000日"
+
+
+def fmt_date_or_blank(d: date | None) -> str:
+    """有日期时同 fmt_date；没填时为 BLANK_DATE。"""
+    return BLANK_DATE if d is None else fmt_date(d)
+
+
 def safe_filename(stem: str) -> str:
     return re.sub(r'[\\/:*?"<>|]', "_", stem)
 

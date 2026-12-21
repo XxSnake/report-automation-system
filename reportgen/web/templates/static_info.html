@@ -30,7 +30,7 @@
         <span class="control readonly">{{ test_dates or "（上传仪器文件后自动取各桩的测试日期）" }}</span>
         <span class="hint">不用填写：取上传文件中各桩的测试日期。</span>
       </div>
-      {{ input("report_date", "报告日期", values, errors, type="date") }}
+      {{ input("report_date", "报告日期", values, errors, type="date", hint="确定不了可以先空着：报告中留空，项目列表标“日期待定”") }}
     </fieldset>
 
     <fieldset class="card">

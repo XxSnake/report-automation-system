@@ -4,7 +4,7 @@ import docx
 import pytest
 from docx.oxml.ns import qn
 
-from reportgen.common.docx_report import STATEMENT_1_NEW
+from reportgen.common.docx_report import BLANK_DATE, STATEMENT_1_NEW
 from reportgen.report_types.pile_low_strain import models, report
 from reportgen.report_types.pile_low_strain.models import ValidationError
 
@@ -232,12 +232,18 @@ def test_missing_information_is_reported(tmp_path):
     models.set_instrument(settings, "", "")
     with pytest.raises(ValidationError) as e:
         build(tmp_path, project, settings)
-    assert e.value.errors == [
-        "项目信息未填写报告日期",
-        "本机设置未填写低应变检测仪器型号", "本机设置未填写低应变检测仪器设备编号",
-    ]
+    assert e.value.errors == ["本机设置未填写低应变检测仪器型号", "本机设置未填写低应变检测仪器设备编号"]
     errors, _ = report.report_problems(project, models.load_inputs(project, tmp_path), settings, tmp_path)
     assert errors == e.value.errors
+
+
+def test_report_date_can_be_left_blank(tmp_path):
+    """确定不了报告日期时可以先出报告，日期处留空（用户 2026-12-21）。"""
+    project = make_project(tmp_path, report_date=None)
+    assert models.pending_dates(project) == ["报告日期"]
+    assert "报告日期：" + BLANK_DATE in all_text(build(tmp_path, project).document)
+    project.info.report_date = make_project(tmp_path).info.report_date
+    assert models.pending_dates(project) == []
 
 
 def test_mismatched_counts_block_report(tmp_path):

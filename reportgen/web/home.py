@@ -41,6 +41,7 @@ class ProjectRow:
     project_name: str = ""
     test_date: str = ""
     simulated: bool = False
+    pending_dates: list[str] = field(default_factory=list)  # 还没填写的日期（报告中留空），列表中标“日期待定”
     modified: str = ""
     copy_hint: str = ""  # “复制”按钮的说明
     error: str = ""  # 无法读取时的原因
@@ -62,11 +63,13 @@ def _indoor_row(row: ProjectRow, p: indoor_models.IndoorAirProject, root: Path) 
     row.project_name = p.info.project_name
     row.test_date = fmt(p.info.test_date)
     row.simulated = p.simulated
+    row.pending_dates = indoor_models.pending_dates(p)
 
 
 def _pile_row(row: ProjectRow, p: pile_models.PileProject, root: Path) -> None:
     row.report_no = p.output_report_no
     row.project_name = p.info.project_name
+    row.pending_dates = pile_models.pending_dates(p)
     dates = list(p.info.test_dates)
     if not dates and "summary" in p.files:
         try:  # 没填检测日期时取汇总表的测试日期（读不出来就不显示）
@@ -79,6 +82,7 @@ def _pile_row(row: ProjectRow, p: pile_models.PileProject, root: Path) -> None:
 def _static_row(row: ProjectRow, p: static_models.StaticLoadProject, root: Path) -> None:
     row.report_no = p.output_report_no
     row.project_name = p.info.project_name
+    row.pending_dates = static_models.pending_dates(p)
     try:  # 检测日期取各桩仪器文件的测试日期（读不出来就不显示）
         dates = static_models.load_inputs(p, root).dates
     except (OSError, ValueError):
@@ -89,6 +93,7 @@ def _static_row(row: ProjectRow, p: static_models.StaticLoadProject, root: Path)
 def _plate_row(row: ProjectRow, p: plate_models.PlateLoadProject, root: Path) -> None:
     row.report_no = p.output_report_no
     row.project_name = p.info.project_name
+    row.pending_dates = plate_models.pending_dates(p)
     try:  # 检测日期取各点仪器文件的测试日期（读不出来就不显示）
         dates = plate_models.load_inputs(p, root).dates
     except (OSError, ValueError):

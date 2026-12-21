@@ -1,4 +1,15 @@
 {# 输入框：values / errors 的键为输入框 name。num=True 时浏览器端即时检查数字格式 #}
+{# 日期待定：可以先导出，报告中留空（models.pending_dates） #}
+{% macro pending_dates_card(base, labels) -%}
+{% if labels %}
+<section class="card card-warn">
+  <h2>日期待定<small>不影响导出</small></h2>
+  <p class="problems">{{ labels | join("、") }}还没有填写，报告中先留空（“　　年　　月　　日”），打印后可以手写。
+    确定后到 <a href="{{ base }}/info">项目信息</a> 补上，再重新下载报告。</p>
+</section>
+{% endif %}
+{%- endmacro %}
+
 {% macro input(name, label, values, errors, type="text", num=False, positive=False, hint="", unit="", required=False, wide=False, placeholder="", differs=None, prefix="") -%}
 <label class="field {% if wide %}wide{% endif %} {% if errors.get(name) %}has-error{% endif %} {% if differs and name in differs %}differs{% endif %}">
   <span class="label">{{ label }}{% if required %}<em class="req">*</em>{% endif %}</span>

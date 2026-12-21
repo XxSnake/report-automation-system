@@ -30,6 +30,7 @@ from reportgen.common.docx_report import (  # noqa: F401  ReportOutput、fmt_dat
     CoverLayout,
     ReportOutput,
     fmt_date,
+    fmt_date_or_blank,
 )
 from reportgen.common.rounding import round_to
 from reportgen.common.settings import Settings
@@ -221,9 +222,7 @@ def _placeholders(project: IndoorAirProject, settings: Settings) -> dict[str, st
     inspectors = [name.strip() for name in info.inspectors if name.strip()]
     if not inspectors:
         errors.append("项目信息未填写检测人员")
-    for label, value in (("检测日期", info.test_date), ("报告日期", info.report_date)):
-        if value is None:
-            errors.append(f"项目信息未填写{label}")
+    # 检测日期、报告日期可以先空着（报告中留空，项目列表标“日期待定”；models.pending_dates）
     if info.building_class is None:
         errors.append("未选择工程类别（Ⅰ类/Ⅱ类）")
 
@@ -259,8 +258,8 @@ def _placeholders(project: IndoorAirProject, settings: Settings) -> dict[str, st
         "client": info.client,
         **participants,
         "inspectors": "、".join(inspectors),
-        "test_date": fmt_date(info.test_date),
-        "report_date": fmt_date(info.report_date),
+        "test_date": fmt_date_or_blank(info.test_date),
+        "report_date": fmt_date_or_blank(info.report_date),
         **serials,
     }
 

@@ -169,6 +169,7 @@ label.inline { display: inline-flex; gap: 4px; align-items: center; }
 .tag { display: inline-block; padding: 0 7px; border-radius: 3px; font-size: 12px; background: #eceff3; color: var(--muted); }
 .tag-sim { background: var(--sim); color: #fff; font-weight: bold; }
 .tag-ok { background: var(--ok-bg); color: var(--ok); }
+.tag-warn { background: #f6b73c; color: #4a3000; font-weight: bold; text-decoration: none; }
 .empty { text-align: center; padding: 40px; background: #fff; border: 1px dashed var(--line); border-radius: 6px; margin-bottom: 12px; }
 .note ul { margin: 6px 0; padding-left: 20px; color: #4b5563; }
 .note { margin-top: 20px; }
