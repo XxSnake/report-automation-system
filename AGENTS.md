@@ -8,15 +8,15 @@
 ## 常用命令
 
 ```bash
-pip install -e ".[dev]"   # 安装（含测试依赖）
-python -m pytest          # 运行全部测试
+pip install -e ".[dev,scan]"   # 安装（含测试依赖；scan 为切图用的 numpy、Pillow，部分测试需要）
+python -m pytest               # 运行全部测试
 ```
 
 ## 规则
 
 - **语言**：文档、注释、界面文字、提交说明用中文；代码标识符用英文。
 - **计算**：一律用 `decimal.Decimal`，不要用 float 参与计算；修约只在输出时用 `reportgen.common.rounding.round_to`。
-- **分层**：`calc.py` 只做计算（纯函数，不读写文件），`render.py` 只填模板不做计算。新增报告类型遵守 `docs/design.md` §7。
+- **分层**：`calc.py` 只做计算（纯函数，不读写文件），`render.py`（原始记录表）、`report.py`（检验检测报告）只填模板不做计算。新增报告类型遵守 `docs/design.md` §7。
 - **规范依据**：涉及标准条文的常量和公式，在代码注释或业务文档中写明规范编号和条文。
 - **测试**：每个计算规则都要有测试；能用真实记录核对的，用脱敏后的真实数值核对（见 `tests/indoor_air/sample_data.py`）。
 - **数据安全**：仓库是公开的。不要提交真实工程名称、委托单位、人员姓名、公司模板文件（本地 `templates/` 目录）或生成的报告。
