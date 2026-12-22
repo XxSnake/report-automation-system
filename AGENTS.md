@@ -1,10 +1,9 @@
 # 开发约定（人、Claude、Codex 共用）
 
-本项目由多人和多个 AI 助手交替开发。每次开始工作前：
+本项目由多人和多个 AI 助手交替开发。代码里看不出来的信息在这两处，按任务需要查阅：
 
-1. 读 [`docs/design.md`](docs/design.md)：架构、目录结构、模块约定、决策记录、路线图；
-2. 读要修改的报告类型的业务规则，如 [`docs/report-types/indoor-air.md`](docs/report-types/indoor-air.md)；
-3. 运行测试，确认起点是绿的。
+- `docs/report-types/<类型>.md`：各报告类型的业务规则，如 [`indoor-air.md`](docs/report-types/indoor-air.md)。修改某种报告前先读对应的那一份；
+- [`docs/design.md`](docs/design.md)：模块约定（§7）、决策记录（§9）、路线图（§10）。改架构、新增报告类型或推翻已有做法前先查 §7、§9。
 
 ## 常用命令
 
