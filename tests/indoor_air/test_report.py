@@ -8,6 +8,7 @@ from decimal import Decimal as D
 import docx
 import docx.text.paragraph
 import pytest
+from docx.enum.text import WD_TAB_ALIGNMENT
 from docx.oxml.ns import qn
 
 from reportgen.common.settings import Settings, load_settings, save_settings
@@ -380,32 +381,45 @@ def _underlined_tab_runs(p):
     return [r for r in p.runs if r._r.find(qn("w:tab")) is not None and r.font.underline]
 
 
+def _plain(p):
+    return p.text.replace("\t", "")
+
+
 def test_cover_underlines_aligned():
-    """工程名称、委托单位、检测类别：标签起点相同、值起点相同、下划线画到同一右端；续行与值起点对齐。"""
+    """工程名称、委托单位、检测类别：标签起点相同、下划线画到同一右端；
+    换行的栏值从下划线起点左对齐、续行与值起点对齐；一行放得下的栏值居中。"""
     project = _project()
     project.info.project_name = "示例" * 25  # 3 行
     fields = _cover_fields(_build(project).document)
-    assert [p.text.rstrip("\t") for p in fields] == [
+    assert [_plain(p) for p in fields] == [
         "工程名称：" + "示例" * 10, "示例" * 10, "示例" * 5,  # 一行 20 个字
         "委托单位：示例委托单位", "检测类别：民用建筑工程室内环境空气污染物浓度检测",
     ]
+    wrapped, centered = fields[:3], fields[3:]
     for p in fields:
-        assert [s.position.twips for s in p.paragraph_format.tab_stops] == [report._COVER_LINE_END]
-        assert len(_underlined_tab_runs(p)) == 1  # 每行末尾一个带下划线的制表符
         assert p.paragraph_format.first_line_indent.twips == 0
+        assert p.paragraph_format.tab_stops[-1].position.twips == report._COVER_LINE_END
+    for p in wrapped:  # 换行的栏：只有右端一个制表位，每行末尾一个带下划线的制表符
+        assert [s.position.twips for s in p.paragraph_format.tab_stops] == [report._COVER_LINE_END]
+        assert len(_underlined_tab_runs(p)) == 1
+    assert not wrapped[0].runs[0].font.underline and wrapped[0].runs[1].font.underline  # 标签无下划线，值有
+    assert wrapped[0].runs[1].text.rstrip("\t") == "示例" * 10  # 值前面没有空格
+    assert {p.paragraph_format.left_indent.twips for p in wrapped[1:]} == {report._COVER_VALUE_START}
+    for p in centered:  # 一行的栏：下划线正中一个居中制表位，值前后各一个带下划线的制表符
+        stops = p.paragraph_format.tab_stops
+        assert stops[0].position.twips == (report._COVER_VALUE_START + report._COVER_LINE_END) // 2
+        assert stops[0].alignment == WD_TAB_ALIGNMENT.CENTER
+        assert len(_underlined_tab_runs(p)) == 2
+        assert not p.runs[0].font.underline and p.runs[1].text == "\t"
+        assert p.runs[2].text.rstrip("\t") == _plain(p).split("：", 1)[1]
     labels = [p for p in fields if "：" in p.text]
     assert {p.paragraph_format.left_indent.twips for p in labels} == {report._COVER_LABEL_START}
-    for p in labels:
-        assert not p.runs[0].font.underline and p.runs[1].font.underline  # 标签无下划线，值有
-        assert p.runs[1].text.rstrip("\t") == p.text.rstrip("\t").split("：", 1)[1]  # 值前面没有空格
-    continuations = [p for p in fields if "：" not in p.text]
-    assert {p.paragraph_format.left_indent.twips for p in continuations} == {report._COVER_VALUE_START}
 
 
 def test_cover_short_name_has_one_underline_and_cover_height_kept():
     short_doc = _build(_project()).document
     fields = _cover_fields(short_doc)
-    assert [p.text.rstrip("\t") for p in fields] == ["工程名称：示例工程", "委托单位：示例委托单位", "检测类别：民用建筑工程室内环境空气污染物浓度检测"]
+    assert [_plain(p) for p in fields] == ["工程名称：示例工程", "委托单位：示例委托单位", "检测类别：民用建筑工程室内环境空气污染物浓度检测"]
     project = _project()
     project.info.project_name = "示例" * 25  # 多 2 行
     long_paragraphs = _body_paragraphs(_build(project).document)

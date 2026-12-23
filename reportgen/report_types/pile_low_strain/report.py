@@ -258,7 +258,7 @@ def _text_width(section) -> int:
 
 
 def _fill_cover(body: etree._Element, project_name: str, client: str) -> None:
-    """封面三栏（与室内空气一致）：下划线起止对齐；值从下划线起点左对齐；长名称换行，封面总高度不变。"""
+    """封面三栏（与室内空气一致）：下划线起止对齐；一行放得下的值居中；长名称换行并左对齐，封面总高度不变。"""
     name_p = wr.find_paragraph(body, lambda t: t.replace(" ", "").startswith("工程名称："), "封面工程名称")
     client_p = wr.find_paragraph(body, lambda t: t.replace(" ", "").startswith("委托单位："), "封面委托单位")
     category = wr.find_paragraph(body, lambda t: t.replace(" ", "").startswith("检测类别："), "封面检测类别")

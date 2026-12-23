@@ -326,8 +326,8 @@ def split_cover_name(name: str, capacity: float = _COVER_LINE_EM) -> list[str]:
 
 
 def _fill_cover(body: etree._Element, project_name: str, client: str) -> None:
-    """封面三栏（用户 2026-12-01 要求）：下划线起止对齐；文字从下划线起点左对齐；
-    一行放得下只有一条下划线，放不下换行，续行下划线画到同一右端。"""
+    """封面三栏（用户 2026-12-01 要求）：下划线起止对齐；一行放得下的值居中（2026-12-23）；
+    一行放得下只有一条下划线，放不下换行并左对齐，续行下划线画到同一右端。"""
     name_p = _paragraph(body, lambda t: t.startswith("工程名称：{{project_name}}"), "封面工程名称")
     second = name_p.getnext()  # 模板的第二行（空下划线），统一重新生成
     if second is None or second.tag != W_P or _text(second).strip():

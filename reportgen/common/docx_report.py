@@ -5,7 +5,7 @@
 
 - 占位符替换（可跨多个 run，保留占位符开头所在 run 的格式）、残留占位符检查；
 - 公司信息占位符、Logo（保持比例缩放到原图片框）；
-- 封面栏目（标签、值、下划线起止对齐，长值换行）、页眉去横线、“共 N 页”改为页数域；
+- 封面栏目（标签、值、下划线起止对齐，短值居中，长值换行左对齐）、页眉去横线、“共 N 页”改为页数域；
 - 声明第 1、4、6 条的修改，“声明”段前分页、上方不空行；
 - 签字区（三条签名横线，“批准、审核、主检”居中在横线下方）；
 - 表格单元格写字、行属性（跨页重复表头、行不跨页断开）；
@@ -306,6 +306,11 @@ class CoverLayout:
         return self.label_start + self.label_chars * self.char_twips
 
     @property
+    def value_center(self) -> int:
+        """下划线（值起点到右端）的正中，一行放得下的值以此居中。"""
+        return (self.value_start + self.line_end) // 2
+
+    @property
     def line_em(self) -> float:
         """每行可容纳的汉字数（留一点余量）：默认 20.2，即一行最多 20 个汉字。"""
         return (self.line_end - self.value_start) / self.char_twips - self.margin_em
@@ -358,8 +363,8 @@ def make_run(rpr: etree._Element | None, s: str, underline: bool, tab: bool = Fa
     return run
 
 
-def _cover_layout(p: etree._Element, start: int, line_end: int) -> None:
-    """段落左缩进 start 缇、无首行缩进，只保留一个制表位（下划线右端）。"""
+def _cover_layout(p: etree._Element, start: int, line_end: int, center: int | None = None) -> None:
+    """段落左缩进 start 缇、无首行缩进，只保留下划线右端的制表位；center 给出时再加一个居中制表位。"""
     fmt = Paragraph(p, None).paragraph_format
     fmt.first_line_indent = Twips(0)
     fmt.left_indent = Twips(start)
@@ -374,12 +379,16 @@ def _cover_layout(p: etree._Element, start: int, line_end: int) -> None:
     tabs = ppr.find(qn("w:tabs"))
     if tabs is not None:
         ppr.remove(tabs)
+    if center is not None:
+        fmt.tab_stops.add_tab_stop(Twips(center), WD_TAB_ALIGNMENT.CENTER)
     fmt.tab_stops.add_tab_stop(Twips(line_end))
 
 
 def fill_cover_field(p: etree._Element, label: str, value: str, layout: CoverLayout) -> list[etree._Element]:
-    """填一栏：标签（无下划线）+ 值（带下划线）+ 带下划线的制表符到右端；值过长时换行，
-    续行与值的起点对齐，下划线同样画到右端。返回这一栏的各行段落。"""
+    """填一栏：标签（无下划线）+ 值（带下划线）+ 带下划线的制表符到右端。返回这一栏的各行段落。
+
+    一行放得下时，值在下划线上居中（下划线起点到右端的正中设居中制表位，前后都用带下划线的制表符）；
+    放不下时换行，值从下划线起点左对齐，续行与值的起点对齐，下划线同样画到右端（用户 2026-12-23 要求）。"""
     runs = list(p.iter(W_R))
     label_rpr = runs[0].find(qn("w:rPr"))
 
@@ -392,6 +401,12 @@ def fill_cover_field(p: etree._Element, label: str, value: str, layout: CoverLay
     for r in runs:
         r.getparent().remove(r)
     lines = split_cover_name(value, layout.line_em)
+    if len(lines) == 1:
+        _cover_layout(p, layout.label_start, layout.line_end, center=layout.value_center)
+        p.append(make_run(label_rpr, label, underline=False))
+        p.append(make_run(value_rpr, "", underline=True, tab=True))
+        p.append(make_run(value_rpr, lines[0], underline=True, tab=True))
+        return [p]
     _cover_layout(p, layout.label_start, layout.line_end)
     p.append(make_run(label_rpr, label, underline=False))
     p.append(make_run(value_rpr, lines[0], underline=True, tab=True))
