@@ -2,6 +2,7 @@
 
 import docx
 import pytest
+from docx.enum.text import WD_TAB_ALIGNMENT
 from docx.oxml.ns import qn
 
 from reportgen.common.docx_report import BLANK_DATE, STATEMENT_1_NEW
@@ -182,12 +183,15 @@ def test_cover(tmp_path):
     """封面三栏：下划线起止对齐，长名称换行；封面不要页眉横线。"""
     project = make_project(tmp_path, project_name="示例" * 15)
     doc = build(tmp_path, project).document
-    fields = [p for p in doc.paragraphs[:20] if p.paragraph_format.tab_stops and len(p.paragraph_format.tab_stops) == 1
+    fields = [p for p in doc.paragraphs[:20] if p.paragraph_format.tab_stops
               and p.runs and p.runs[-1]._r.find(qn("w:tab")) is not None]
-    assert [p.text.rstrip("\t") for p in fields][0].startswith("工程名称：示例")
+    assert fields[0].text.startswith("工程名称：示例")
     assert len(fields) == 4  # 工程名称 2 行 + 委托单位 + 检测类别
-    assert fields[-1].text.rstrip("\t") == "检测类别：桩身完整性检测（低应变法）"
-    assert {p.paragraph_format.tab_stops[0].position.twips for p in fields} == {report.COVER.line_end}
+    assert fields[-1].text.replace("\t", "") == "检测类别：桩身完整性检测（低应变法）"
+    assert {p.paragraph_format.tab_stops[-1].position.twips for p in fields} == {report.COVER.line_end}
+    # 换行的工程名称左对齐（只有右端制表位）；一行放得下的委托单位、检测类别居中（多一个居中制表位）
+    assert [len(p.paragraph_format.tab_stops) for p in fields] == [1, 1, 2, 2]
+    assert fields[-1].paragraph_format.tab_stops[0].alignment == WD_TAB_ALIGNMENT.CENTER
     for p in doc.sections[0].header.paragraphs:
         bottom = p._p.find(f"{qn('w:pPr')}/{qn('w:pBdr')}/{qn('w:bottom')}")
         assert bottom is not None and bottom.get(qn("w:val")) == "nil"
