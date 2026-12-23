@@ -19,6 +19,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
+from reportgen.common import end_note
 from reportgen.common.rounding import round_to
 from reportgen.report_types.indoor_air import calc, models, render as raw_records, report
 from reportgen.report_types.indoor_air.models import (
@@ -696,6 +697,7 @@ def _export_raw(request, project, result) -> Path:
 
 def _export_report(request, project, result) -> Path:
     out = report.write_report(project, result, settings_of(request), output_dir(request), data_dir(request))
+    end_note.trim(out.path)  # “（此页以下无正文）”按 WPS 排版决定留不留（用户 2026-12-23）
     return out.path
 
 

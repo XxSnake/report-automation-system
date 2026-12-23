@@ -213,3 +213,62 @@ def test_real_libreoffice_conversion(client, dirs, monkeypatch):  # noqa: F811
     project_id = _ready_indoor(client)
     r = client.get(f"/indoor-air/{project_id}/preview/report.pdf")
     assert r.status_code == 200 and r.content.startswith(b"%PDF") and r.headers["x-preview-backend"] == "LibreOffice"
+
+
+def _note_count(path: Path) -> int:
+    import docx
+
+    from reportgen.common import end_note
+    return len(end_note.note_paragraphs(docx.Document(str(path)).element.body))
+
+
+def test_end_notes_trimmed_before_preview_and_export(client, dirs, tmp_path, monkeypatch):  # noqa: F811
+    """预览和导出的报告都先按 WPS 排版删掉到了页末的“（此页以下无正文）”（用户 2026-12-23），两者一致。"""
+    from .test_pile_low_strain import SUMMARY, WAVEFORMS, new_pile_project, save_all_settings, upload
+    from .test_pile_low_strain import INFO_FORM as LOW_STRAIN_INFO
+
+    measured: list[int] = []
+
+    def measure(src: Path) -> str:  # 低应变报告有 3 段：首页、八、结论后、附图后；假定结论后那段到了页末
+        measured.append(_note_count(src))
+        return "COUNT=3\r\nREMOVE=1\r\n"
+
+    converted: list[int] = []
+
+    def convert(src: Path, pdf: Path, backend=None) -> str:
+        converted.append(_note_count(src))
+        pdf.write_bytes(FAKE_PDF)
+        return pdf_convert.WPS
+
+    monkeypatch.setattr(pdf_convert, "choose_backend", lambda: pdf_convert.WPS)
+    monkeypatch.setattr(pdf_convert, "measure_end_notes", measure)
+    monkeypatch.setattr(pdf_convert, "convert", convert)
+    save_all_settings(client, tmp_path)
+    project_id = new_pile_project(client)
+    upload(client, project_id, SUMMARY.read_bytes(), WAVEFORMS.read_bytes())
+    client.post(f"/pile-low-strain/{project_id}/info", data=LOW_STRAIN_INFO)
+
+    assert client.get(f"/pile-low-strain/{project_id}/preview/report.pdf").status_code == 200
+    assert measured == [3] and converted == [2]  # 转换的是删掉一段后的文件
+    client.get(f"/pile-low-strain/{project_id}/preview/report.pdf")
+    assert measured == [3] and converted == [2]  # 内容没变：用缓存，不再测量
+
+    r = client.get(f"/pile-low-strain/{project_id}/export/report")
+    assert r.status_code == 200 and measured == [3, 3]
+    saved = dirs[1] / "XX-DJJC-2026-001.docx"
+    assert _note_count(saved) == 2
+    out = tmp_path / "downloaded.docx"
+    out.write_bytes(r.content)
+    assert _note_count(out) == 2  # 下载的就是处理后的文件
+
+
+def test_preview_cache_key_changes_with_cache_version(tmp_path, monkeypatch):
+    """转换前的处理（删“此页以下无正文”）是新加的：以前缓存的 PDF 不能再用。"""
+    import zipfile
+
+    src = tmp_path / "a.docx"
+    with zipfile.ZipFile(src, "w") as z:
+        z.writestr("word/document.xml", "<x/>")
+    key = pdf_preview.content_key(src)
+    monkeypatch.setattr(pdf_preview, "CACHE_VERSION", b"other")
+    assert pdf_preview.content_key(src) != key

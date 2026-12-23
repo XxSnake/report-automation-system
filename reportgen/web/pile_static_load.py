@@ -19,6 +19,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from starlette.datastructures import UploadFile
 
+from reportgen.common import end_note
 from reportgen.common.report_no import join_report_no, split_report_no
 from reportgen.report_types.pile_static_load import calc, models, report
 from reportgen.report_types.pile_static_load.models import PARTICIPANT_ROLES, PileSetting, StaticLoadProject
@@ -464,4 +465,5 @@ def export_report(request: Request, project_id: str):
         out = report.write_report(project, inputs, settings_of(request), output_dir(request), data_dir(request))
     except models.ValidationError as e:
         return _preview(request, project, e.errors, status_code=400)
+    end_note.trim(out.path)  # “（此页以下无正文）”按 WPS 排版决定留不留（用户 2026-12-23）
     return FileResponse(out.path, headers=download_headers(out.path.name))
