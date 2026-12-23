@@ -1,6 +1,7 @@
 """在网页里预览报告（用户 2026-12-07）：生成报告到临时文件夹，转成 PDF，内嵌在“预览与导出”页显示。
 
 - 转换见 `reportgen.common.pdf_convert`（WPS 优先，其次 LibreOffice）；
+- 报告（docx）转换前先按 WPS 排版决定“（此页以下无正文）”留不留（`common.end_note`，与导出的文件一致）；
 - 同样的内容只转一次：按生成文件的内容（不含文档属性里的时间）算摘要，PDF 存在
   output/预览/<项目编号>/<种类>-<程序>-<摘要>.pdf，数据没改过时直接返回；新的生成后删除同一种类的旧 PDF；
 - 生成或转换失败时返回一个简单的说明页（显示在预览框里），下载功能不受影响。
@@ -19,17 +20,20 @@ from urllib.parse import quote
 from fastapi import Request
 from fastapi.responses import FileResponse, Response
 
-from reportgen.common import pdf_convert
+from reportgen.common import end_note, pdf_convert
 from reportgen.common.errors import ValidationError
 
 from .templating import output_dir, render
 
 PREVIEW_DIR = "预览"
+# 转换前的处理改变时换一个值，让以前缓存的 PDF 失效（end-note：按排版删“此页以下无正文”，2026-12-23）
+CACHE_VERSION = b"end-note-1"
 
 
 def content_key(path: Path) -> str:
     """docx / xlsx 内容的摘要：按文件名排序逐个计入各部件，不计 docProps/（里面有生成时间）。"""
     h = hashlib.sha256()
+    h.update(CACHE_VERSION)
     with zipfile.ZipFile(path) as z:
         for name in sorted(z.namelist()):
             if name.startswith("docProps/"):
@@ -62,6 +66,8 @@ def pdf_response(request: Request, project_id: str, kind: str, title: str, build
         pdf = folder / f"{kind}-{backend}-{content_key(src)}.pdf"
         if not pdf.is_file():
             converted = Path(tmp) / "preview.pdf"
+            if src.suffix.lower() == ".docx":
+                end_note.trim(src, backend)
             try:
                 pdf_convert.convert(src, converted, backend)
             except pdf_convert.PreviewError as e:

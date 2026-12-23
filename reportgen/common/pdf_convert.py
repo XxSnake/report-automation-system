@@ -6,6 +6,8 @@
 2. **LibreOffice**（备用；Mac、Linux，或 Windows 上没有 WPS 时）：基本一致，但“共 N 页”不重新计算、
    字体宽度略有不同时换行位置可能差一两个字。
 
+导出和预览报告前，还用 WPS 排一次版判断“（此页以下无正文）”留不留（`measure_end_notes`，见 `end_note`）。
+
 同一时间只转一份（WPS 不适合同时被几个请求调用）；每份最多等 TIMEOUT 秒（防止被 WPS 的弹窗挡住）。
 环境变量 REPORTGEN_PREVIEW_BACKEND 可以指定 "wps" 或 "libreoffice"（测试和排查问题时用）。
 """
@@ -133,6 +135,21 @@ def _convert_wps(src: Path, pdf: Path) -> None:
     if proc.returncode != 0 or not pdf.is_file():
         detail = _output_text(proc) or f"退出码 {proc.returncode}"
         raise PreviewError(f"WPS 导出 PDF 失败：{detail}")
+
+
+def measure_end_notes(src: Path) -> str:
+    """让 WPS 排版 src（docx），判断每段“（此页以下无正文）”留不留（`end_note`），返回脚本的输出
+    （COUNT=段数、REMOVE=要删的序号）。失败时抛出 PreviewError。"""
+    cmd = [
+        "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(WPS_SCRIPT),
+        "-Src", str(src), "-Kind", "notes",
+    ]
+    with _LOCK:
+        proc = _run(cmd, "WPS")
+    output = _output_text(proc)
+    if proc.returncode != 0:
+        raise PreviewError(f"WPS 排版测量失败：{output or f'退出码 {proc.returncode}'}")
+    return output
 
 
 def _convert_libreoffice(src: Path, pdf: Path) -> None:
