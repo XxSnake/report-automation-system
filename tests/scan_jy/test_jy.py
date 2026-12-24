@@ -79,3 +79,17 @@ def test_plate_area_must_be_positive():
     j = read_jy(RAW)
     with pytest.raises(JyFormatError):
         write_jy(j, project_name="示例工程", point_no="X", test_time=j.test_time, records=j.records, plate_area=0)
+
+
+def test_plate_area_text_uses_decimal_rounding():
+    """面积文字按 GB/T 8170 修约到 3 位小数，不受 float 二进制误差影响（审查意见：0.5015 → 0.502，不是 0.501）。"""
+    j = read_jy(RAW)
+
+    def text(area):
+        out = write_jy(j, project_name="示例工程", point_no="X", test_time=j.test_time, records=j.records, plate_area=area)
+        return read_jy(out).plate_area_text
+
+    assert text(0.5015) == "0.502 ㎡"  # 恰好在中间，前一位 1 是奇数，进位
+    assert text(0.5025) == "0.502 ㎡"  # 恰好在中间，前一位 2 是偶数，舍去
+    assert text(0.50265) == "0.503 ㎡"
+    assert [text(a) for a in (1, 0.5, 0.25)] == ["1.000 ㎡", "0.500 ㎡", "0.250 ㎡"]

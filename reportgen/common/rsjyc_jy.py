@@ -32,6 +32,8 @@ import struct
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from reportgen.common.rounding import round_to, to_decimal
+
 MAGIC = b"@RS-JYC\x00"
 NAME_OFFSET, NAME_SIZE = 12, 32
 POINT_OFFSET, POINT_SIZE = 44, 16
@@ -130,6 +132,12 @@ def _truncated_name(text: str) -> bytes:
     return text.encode("gbk")[:NAME_SIZE - 1].ljust(NAME_SIZE, b"\x00")
 
 
+def _area_text(plate_area: float) -> str:
+    """软件界面显示的面积文字：修约到 3 位小数（如 1.000、0.500）。用 Decimal 按项目规定修约，
+    不用 float 格式化（0.5015 的 float 格式化得 0.501，GB/T 8170 应为 0.502）。"""
+    return str(round_to(to_decimal(plate_area), 3))
+
+
 def write_jy(template: JyFile, *, project_name: str, point_no: str, test_time: datetime,
              records: list[JyRecord], plate_area: float | None = None) -> bytes:
     """以 template 为模板生成新文件：替换工程名称、点号、测试时间、压板面积（不给则保留模板的）、读数记录和尾部荷载表，其余字节照抄。"""
@@ -153,7 +161,7 @@ def write_jy(template: JyFile, *, project_name: str, point_no: str, test_time: d
     tail = bytearray(tail)
     tail[FULL_NAME_IN_TAIL:FULL_NAME_IN_TAIL + FULL_NAME_SIZE] = _gbk_field(project_name, FULL_NAME_SIZE)
     if plate_area is not None:
-        tail[AREA_TEXT_IN_TAIL:AREA_TEXT_IN_TAIL + AREA_TEXT_SIZE] = _gbk_field(f"{plate_area:.3f} ㎡", AREA_TEXT_SIZE)
+        tail[AREA_TEXT_IN_TAIL:AREA_TEXT_IN_TAIL + AREA_TEXT_SIZE] = _gbk_field(f"{_area_text(plate_area)} ㎡", AREA_TEXT_SIZE)
     loads = {r.stage: r.load for r in records}
     for k in range(1, len(stages) + 1):
         for copy in (0, STAGE_COPY):
