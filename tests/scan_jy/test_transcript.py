@@ -9,6 +9,8 @@ import json
 from decimal import Decimal as D
 from pathlib import Path
 
+import pytest
+
 from reportgen.common.rsjyc_jy import read_jy
 from reportgen.scan_jy import build, checks, transcript
 from reportgen.scan_jy.__main__ import DEFAULT_TEMPLATE, main
@@ -97,3 +99,26 @@ def test_recorder_arithmetic_needs_confirmation():
     issues = edited(unconfirm)
     assert [(i.load, i.time) for i in issues] == [(80, 30), (80, 45)]
     assert "1.05, 1.08, 1.14, 1.17 的平均为 1.11，与手写的平均值 1.12 不符" in str(issues[0])
+
+
+def test_plate_area_default_and_written():
+    """记录表头的承压板面积写入 .JY；不写按 1 ㎡（模板）。荷载照记录抄，不随面积变。"""
+    template = read_jy(DEFAULT_TEMPLATE.read_bytes())
+    assert load().plate_area == D(1)
+    assert read_jy(build.build(load(), template)).plate_area == 1.0
+    half = copy.deepcopy(DATA)
+    half["plate_area"] = 0.5
+    for s in half["stages"]:
+        s["load"] //= 2  # 0.5 ㎡ 压板：设计承载力 × 2 × 0.5，最大 100 kN
+    t = load(half)
+    assert checks.check(t) == []
+    out = read_jy(build.build(t, template))
+    assert out.plate_area == 0.5 and out.stage_loads[8] == 100 and out.stage_loads[-1] == 0
+
+
+def test_plate_area_must_be_positive():
+    for bad in (0, -1, "abc"):
+        d = copy.deepcopy(DATA)
+        d["plate_area"] = bad
+        with pytest.raises(transcript.TranscriptError):
+            load(d)

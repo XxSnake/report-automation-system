@@ -46,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "show":
         j = read_jy(args.jy.read_bytes())
-        print(f"工程名称：{j.project_name}\n试验点号：{j.point_no}\n测试时间：{j.test_time:%Y-%m-%d %H:%M}")
+        print(f"工程名称：{j.project_name}\n试验点号：{j.point_no}\n测试时间：{j.test_time:%Y-%m-%d %H:%M}\n压板面积：{j.plate_area:g} ㎡")
         for r in j.records:
             print(f"第{r.stage:>2}级 {'加载' if r.loading else '卸载'} {r.load:>6}  {r.time:>4}min  {r.settlement:.2f}")
         return 0
