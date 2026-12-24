@@ -65,8 +65,11 @@ def test_plate_area_is_read_and_written():
     out = write_jy(j, project_name=j.project_name, point_no=j.point_no, test_time=j.test_time,
                    records=j.records, plate_area=0.5)
     assert read_jy(out).plate_area == 0.5
+    # 尾部的面积文字要一起改，否则软件仍显示 1 ㎡
+    assert (j.plate_area_text, read_jy(out).plate_area_text) == ("1.000 ㎡", "0.500 ㎡")
+    text = j.records_end + 648
     changed = [i for i in range(len(RAW)) if RAW[i] != out[i]]
-    assert changed == [82]  # 1.0 -> 0.5 只差 0x3FF0 -> 0x3FE0 的一个字节（与用户那份 RS 保存的文件一致）
+    assert changed == [82, text, text + 2]  # 数值一个字节，文字 "1.000" -> "0.500" 两个字节
     assert out[76:84] == struct.pack("<d", 0.5)
     # 不给面积就保留模板的
     assert write_jy(j, project_name=j.project_name, point_no=j.point_no, test_time=j.test_time, records=j.records) == RAW

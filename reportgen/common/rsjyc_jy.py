@@ -18,7 +18,8 @@
 | 644 起 | 读数记录，每条 120 字节：int32 级数、int32 加载 1 / 卸载 0、int32 荷载、int32 经过时间(min)、
           double × 12 通道读数、double 平均值。用户只在通道 1 录入平均值（其余为 0） |
 | 记录之后 | 尾部（固定长度，按模板）：其中偏移 +520 为工程名称全称（GBK，128 字节）；
-          +1072 起为各级荷载表，每级 168 字节：int32 荷载×1000、int32 卸载标志、int32 级数，+84 处同样三项再写一遍 |
+          +648 为软件界面显示的压板面积文字（GBK，如“1.000 ㎡”；用户 2026-12-24：只改偏移 76 时软件仍显示 1 ㎡，
+          两处都改才显示 0.5）；+1072 起为各级荷载表，每级 168 字节：int32 荷载×1000、int32 卸载标志、int32 级数，+84 处同样三项再写一遍 |
 
 荷载单位、试验类型（地基/桩）等设置项的位置还没有完全认出：生成时照抄模板，
 所以模板要与新文件的单位、级数相同（`write_jy` 检查级数）。压板面积已认出，`write_jy` 按参数写入，不写则保留模板的。
@@ -41,6 +42,7 @@ RECORDS_OFFSET = 644
 RECORD_SIZE = 120
 CHANNELS = 12
 FULL_NAME_IN_TAIL, FULL_NAME_SIZE = 520, 128  # 尾部内的偏移
+AREA_TEXT_IN_TAIL, AREA_TEXT_SIZE = 648, 16  # 只写这一段，其后照抄模板
 STAGES_IN_TAIL, STAGE_SIZE, STAGE_COPY = 1072, 168, 84
 LOAD_SCALE = 1000  # 尾部荷载表中荷载 × 1000
 TZ = timezone(timedelta(hours=8))  # 软件按 Windows 本地时间（北京时间）保存时间戳
@@ -69,6 +71,7 @@ class JyFile:
     point_no: str
     test_time: datetime  # 北京时间（不带时区）
     plate_area: float  # 压板面积，㎡
+    plate_area_text: str  # 尾部的面积文字，软件界面显示的是它
     records: list[JyRecord]
     stage_loads: list[int]  # 尾部荷载表中各级的荷载（第 1 级起）
     raw: bytes  # 原文件，作模板用
@@ -102,6 +105,7 @@ def read_jy(content: bytes) -> JyFile:
         point_no=_cstr(content[POINT_OFFSET:POINT_OFFSET + POINT_SIZE]),
         test_time=datetime.fromtimestamp(struct.unpack_from("<i", content, TIME_OFFSET)[0], TZ).replace(tzinfo=None),
         plate_area=struct.unpack_from("<d", content, AREA_OFFSET)[0],
+        plate_area_text=_cstr(content[tail + AREA_TEXT_IN_TAIL: tail + AREA_TEXT_IN_TAIL + AREA_TEXT_SIZE]),
         records=records,
         stage_loads=stage_loads,
         raw=content,
@@ -148,6 +152,8 @@ def write_jy(template: JyFile, *, project_name: str, point_no: str, test_time: d
     struct.pack_into("<i", out, LENGTH_OFFSET, len(out) - LENGTH_OFFSET)
     tail = bytearray(tail)
     tail[FULL_NAME_IN_TAIL:FULL_NAME_IN_TAIL + FULL_NAME_SIZE] = _gbk_field(project_name, FULL_NAME_SIZE)
+    if plate_area is not None:
+        tail[AREA_TEXT_IN_TAIL:AREA_TEXT_IN_TAIL + AREA_TEXT_SIZE] = _gbk_field(f"{plate_area:.3f} ㎡", AREA_TEXT_SIZE)
     loads = {r.stage: r.load for r in records}
     for k in range(1, len(stages) + 1):
         for copy in (0, STAGE_COPY):
