@@ -12,6 +12,7 @@
 | 12 | 工程名称，GBK，32 字节（软件截断，末尾补 0） |
 | 44 | 试验点号，GBK，16 字节 |
 | 60 | 测试日期时间，int32 Unix 时间戳（按北京时间 UTC+8 换算；日期时刻由用户输入，用户 2026-12-17） |
+| 76 | 压板面积（㎡），double。用户 2026-12-24 把 1 ㎡ 的文件在 RS 软件里只改成 0.5 ㎡ 另存，对比认出；偏移 124 处另有一个 1.0，改面积时不变，不是面积 |
 | 136、184 | 加载、卸载各级的读数间隔（int32 × 12，如 10、10、10、15、15、30……） |
 | 520 | int32：从偏移 520 到读数记录末尾的字节数 |
 | 644 起 | 读数记录，每条 120 字节：int32 级数、int32 加载 1 / 卸载 0、int32 荷载、int32 经过时间(min)、
@@ -19,8 +20,9 @@
 | 记录之后 | 尾部（固定长度，按模板）：其中偏移 +520 为工程名称全称（GBK，128 字节）；
           +1072 起为各级荷载表，每级 168 字节：int32 荷载×1000、int32 卸载标志、int32 级数，+84 处同样三项再写一遍 |
 
-压板面积、荷载单位、试验类型（地基/桩）等设置项的位置还没有完全认出：生成时照抄模板，
-所以模板要与新文件的压板面积、单位、级数相同（`write_jy` 检查级数，面积由调用方保证用对应的模板）。
+荷载单位、试验类型（地基/桩）等设置项的位置还没有完全认出：生成时照抄模板，
+所以模板要与新文件的单位、级数相同（`write_jy` 检查级数）。压板面积已认出，`write_jy` 按参数写入，不写则保留模板的。
+RS 软件重新保存的文件，记录之后的尾部里有几处未初始化的杂值（如每级荷载表 +100、+156 处的整数 10 或 0），与面积无关，不用管。
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ MAGIC = b"@RS-JYC\x00"
 NAME_OFFSET, NAME_SIZE = 12, 32
 POINT_OFFSET, POINT_SIZE = 44, 16
 TIME_OFFSET = 60
+AREA_OFFSET = 76
 LENGTH_OFFSET = 520
 RECORDS_OFFSET = 644
 RECORD_SIZE = 120
@@ -65,6 +68,7 @@ class JyFile:
     project_name: str  # 尾部的全称（文件头只有截断的 32 字节）
     point_no: str
     test_time: datetime  # 北京时间（不带时区）
+    plate_area: float  # 压板面积，㎡
     records: list[JyRecord]
     stage_loads: list[int]  # 尾部荷载表中各级的荷载（第 1 级起）
     raw: bytes  # 原文件，作模板用
@@ -97,6 +101,7 @@ def read_jy(content: bytes) -> JyFile:
         project_name=_cstr(content[tail + FULL_NAME_IN_TAIL: tail + FULL_NAME_IN_TAIL + FULL_NAME_SIZE]),
         point_no=_cstr(content[POINT_OFFSET:POINT_OFFSET + POINT_SIZE]),
         test_time=datetime.fromtimestamp(struct.unpack_from("<i", content, TIME_OFFSET)[0], TZ).replace(tzinfo=None),
+        plate_area=struct.unpack_from("<d", content, AREA_OFFSET)[0],
         records=records,
         stage_loads=stage_loads,
         raw=content,
@@ -122,8 +127,8 @@ def _truncated_name(text: str) -> bytes:
 
 
 def write_jy(template: JyFile, *, project_name: str, point_no: str, test_time: datetime,
-             records: list[JyRecord]) -> bytes:
-    """以 template 为模板生成新文件：替换工程名称、点号、测试时间、读数记录和尾部荷载表，其余字节照抄。"""
+             records: list[JyRecord], plate_area: float | None = None) -> bytes:
+    """以 template 为模板生成新文件：替换工程名称、点号、测试时间、压板面积（不给则保留模板的）、读数记录和尾部荷载表，其余字节照抄。"""
     stages = sorted({r.stage for r in records})
     if stages != list(range(1, len(template.stage_loads) + 1)):
         raise JyFormatError(f"新数据有 {len(stages)} 级，模板是 {len(template.stage_loads)} 级：请用级数相同的 .JY 作模板")
@@ -133,6 +138,10 @@ def write_jy(template: JyFile, *, project_name: str, point_no: str, test_time: d
     out[NAME_OFFSET:NAME_OFFSET + NAME_SIZE] = _truncated_name(project_name)
     out[POINT_OFFSET:POINT_OFFSET + POINT_SIZE] = _gbk_field(point_no, POINT_SIZE)
     struct.pack_into("<i", out, TIME_OFFSET, int(test_time.replace(tzinfo=TZ).timestamp()))
+    if plate_area is not None:
+        if not plate_area > 0:
+            raise JyFormatError(f"压板面积应大于 0，实际 {plate_area}")
+        struct.pack_into("<d", out, AREA_OFFSET, plate_area)
     for r in records:
         values = [r.settlement] + [0.0] * (CHANNELS - 1) + [r.settlement]
         out += _RECORD.pack(r.stage, int(r.loading), r.load, r.time, *values)

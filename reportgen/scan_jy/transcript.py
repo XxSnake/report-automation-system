@@ -6,6 +6,7 @@ JSON 格式（每级荷载一项，按记录顺序；时间为本级经过时间
       "project_name": "示例工程",
       "point_no": "3-13#",
       "test_time": "2026-09-17 16:46",
+      "plate_area": 0.5,
       "stages": [
         {"load": 40, "readings": [
             {"time": 10, "gauges": [0.27, 0.28, 0.33, 0.35], "avg": 0.31},
@@ -14,6 +15,7 @@ JSON 格式（每级荷载一项，按记录顺序；时间为本级经过时间
       ]
     }
 
+- plate_area 为压板面积（㎡），记录表头“承压板面积”；不写按 1 ㎡；
 - 读数写成字符串或数字都可以（"0.31" 或 0.31），内部一律转成 Decimal；看不清的格子写 null，并可加 "note"；
 - 人对照扫描件确认过的行加 "confirmed": true（如手写平均值与四块表平均差 0.01，以手写为准）；
 - 加载、卸载由荷载变化判断：比上一级大为加载，小或相等（含最后的 0）为卸载；
@@ -51,6 +53,7 @@ class Transcript:
     point_no: str
     test_time: datetime
     stages: list[Stage]
+    plate_area: Decimal = Decimal(1)  # 压板面积，㎡
 
 
 class TranscriptError(ValueError):
@@ -87,7 +90,10 @@ def from_dict(d: dict) -> Transcript:
         previous = load
     if not stages:
         raise TranscriptError("没有任何一级的读数")
-    return Transcript(str(d.get("project_name", "")).strip(), str(d.get("point_no", "")).strip(), test_time, stages)
+    area = _dec(d.get("plate_area", 1), "plate_area")
+    if area is None or area <= 0:
+        raise TranscriptError(f"plate_area（压板面积，㎡）应大于 0，实际“{d.get('plate_area')}”")
+    return Transcript(str(d.get("project_name", "")).strip(), str(d.get("point_no", "")).strip(), test_time, stages, area)
 
 
 def load(path: Path | str) -> Transcript:

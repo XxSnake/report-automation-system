@@ -54,3 +54,25 @@ def test_stage_count_must_match_template():
 def test_not_jy():
     with pytest.raises(JyFormatError):
         read_jy(b"PK\x03\x04 not a jy file")
+
+
+def test_plate_area_is_read_and_written():
+    """压板面积在偏移 76（double）：用户 2026-12-24 把 1 ㎡ 的文件在 RS 软件里只改成 0.5 ㎡ 另存，对比认出。"""
+    import struct
+
+    j = read_jy(RAW)
+    assert j.plate_area == 1.0
+    out = write_jy(j, project_name=j.project_name, point_no=j.point_no, test_time=j.test_time,
+                   records=j.records, plate_area=0.5)
+    assert read_jy(out).plate_area == 0.5
+    changed = [i for i in range(len(RAW)) if RAW[i] != out[i]]
+    assert changed == [82]  # 1.0 -> 0.5 只差 0x3FF0 -> 0x3FE0 的一个字节（与用户那份 RS 保存的文件一致）
+    assert out[76:84] == struct.pack("<d", 0.5)
+    # 不给面积就保留模板的
+    assert write_jy(j, project_name=j.project_name, point_no=j.point_no, test_time=j.test_time, records=j.records) == RAW
+
+
+def test_plate_area_must_be_positive():
+    j = read_jy(RAW)
+    with pytest.raises(JyFormatError):
+        write_jy(j, project_name="示例工程", point_no="X", test_time=j.test_time, records=j.records, plate_area=0)

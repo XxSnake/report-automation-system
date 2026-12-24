@@ -28,7 +28,7 @@ def records(t: Transcript) -> list[JyRecord]:
 
 def build(t: Transcript, template: JyFile) -> bytes:
     return write_jy(template, project_name=t.project_name, point_no=t.point_no, test_time=t.test_time,
-                    records=records(t))
+                    plate_area=float(t.plate_area), records=records(t))
 
 
 def summary(t: Transcript) -> list[tuple[int, int, Decimal, Decimal]]:
